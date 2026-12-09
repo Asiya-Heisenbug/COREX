@@ -19,7 +19,7 @@ from ..utils import ApiError, get_json, ok, pagination, require_fields
 bp = Blueprint("auth", __name__, url_prefix="/api")
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-PUBLIC_COLS = "id, name, email, role, department, phone, is_active, created_at, force_password_change"
+PUBLIC_COLS = "id, name, email, role, department, phone, mentor_id, is_active, created_at, force_password_change"
 VALID_ROLES = {
     "user", "faculty", "hod", "campus_admin", "event_coordinator",
     "super_admin", "student", "security", "maintenance", "admin",
@@ -306,7 +306,10 @@ def create_managed_user():
 def update_user(user_id):
     data = get_json()
     db = get_db()
-    if db.execute("SELECT 1 FROM users WHERE id=?", (user_id,)).fetchone() is None:
+    current = db.execute(
+        "SELECT id,role,department FROM users WHERE id=?", (user_id,)
+    ).fetchone()
+    if current is None:
         raise ApiError("User not found", 404, "not_found")
     sets, params = [], []
     if "role" in data:
@@ -326,6 +329,30 @@ def update_user(user_id):
         if field in data:
             sets.append(f"{field}=?")
             params.append(data[field])
+    if "role" in data and data["role"] != "student":
+        sets.append("mentor_id=NULL")
+    if "mentor_id" in data:
+        student_role = data.get("role", current["role"]) == "student"
+        mentor_id = data["mentor_id"]
+        if not student_role:
+            raise ApiError("Only students can be assigned a faculty mentor", 422, "validation_error")
+        if mentor_id in (None, ""):
+            sets.append("mentor_id=NULL")
+        else:
+            try:
+                mentor_id = int(mentor_id)
+            except (TypeError, ValueError):
+                raise ApiError("mentor_id must identify an active faculty user", 422, "validation_error")
+            mentor = db.execute(
+                "SELECT role,department,is_active FROM users WHERE id=?", (mentor_id,)
+            ).fetchone()
+            if mentor is None or mentor["role"] != "faculty" or not mentor["is_active"]:
+                raise ApiError("mentor_id must identify an active faculty user", 422, "validation_error")
+            department = data.get("department", current["department"])
+            if department and mentor["department"] and department != mentor["department"]:
+                raise ApiError("The student and faculty mentor must be in the same department", 422, "validation_error")
+            sets.append("mentor_id=?")
+            params.append(mentor_id)
     if not sets:
         raise ApiError("Nothing to update", 422, "validation_error")
     db.execute(f"UPDATE users SET {', '.join(sets)} WHERE id=?", (*params, user_id))

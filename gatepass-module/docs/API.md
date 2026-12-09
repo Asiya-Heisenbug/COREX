@@ -1,62 +1,77 @@
-# REST API reference
+# GatePass API
 
-Base: `/api`. JSON in/out. Authenticate with `Authorization: Bearer <token>` (from `/auth/login`).
-Errors: `{ "error": "message", ...extra }` with HTTP 400 (invalid input), 401 (not signed in), 403 (wrong role),
-404, 409 (conflict / invalid state), 422 (rule violation, e.g. bad QR or outside geo-fence), 429 (rate limit).
-Gate errors include a machine-readable `code`: `invalid_qr`, `stale_qr`, `too_early`, `ended`, `pending`, `rejected`,
-`cancelled`, `used`, `expired`, `duplicate_scan`, `location_required`, `not_at_gate`.
+All endpoints are under `/api`. Authenticated requests use `Authorization: Bearer <token>`. Login returns a
+short-lived session token; the user is reloaded from MongoDB on each request so disabled accounts lose access.
+GatePass authenticates against Campus Operations `users` and does not change account records or password hashes.
 
-Roles: **S**tudent, **T**(staff: warden / HOD / faculty), **G**(security guard), **A**dmin.
+## Authentication and directory
 
-## Auth
-| | | Roles | |
+| Method | Path | Access | Purpose |
 |---|---|---|---|
-| POST | `/auth/login` `{email,password}` | public | `{token,user}` (rate-limited) |
-| GET | `/auth/me` | any | `{user}` |
-| POST | `/auth/change-password` `{current,next}` | any | |
+| POST | `/auth/login` | Public | `{email,password}` -> `{token,user}` |
+| GET | `/auth/me` | Signed in | Current account |
+| POST | `/auth/change-password` | Signed in | Returns 403; change passwords in Campus Operations |
+| GET | `/users?role=&q=&active=` | Admin, assigned faculty/HOD | Read-only account directory |
 
-## Passes
-| | | Roles | |
+## Passes and approvals
+
+| Method | Path | Access | Purpose |
 |---|---|---|---|
-| POST | `/passes` `{reason_type,reason?,destination,from_time,to_time,lat?,lng?}` | S | creates `pending` pass; one active pass per student |
-| GET | `/passes?status=a,b&q=&from=&to=&student_id=&limit=&offset=` | any | students see only their own; returns `{items,total}` |
-| GET | `/passes/queue` | T,A | pending requests |
-| GET | `/passes/mine/active` | S | `{pass}` or null |
-| GET | `/passes/:id` | any (own) | `{pass, evaluation}` |
-| POST | `/passes/:id/approve` `{note?}` / `/reject` `{note}` | T,A | |
-| POST | `/passes/:id/cancel` | S (owner), A | pending/approved only |
-| GET | `/passes/:id/qr` | S (owner), A | `{token, svg, data_url, expires_at, pass}` approved/out only |
+| POST | `/passes` | Student | Create a pass with `reason_type`, `destination`, `from_time`, `to_time`, and optional `reason` |
+| GET | `/passes` | Signed in | List passes; students and assigned faculty/HOD are scoped to their records |
+| GET | `/passes/queue` | Faculty, HOD, admin | Pending approval queue |
+| GET | `/passes/mine/active` | Student | Current active pass |
+| GET | `/passes/:id` | Owner, assigned approver, admin | Pass and current scan evaluation |
+| POST | `/passes/:id/approve` | Assigned approver | Approve the current stage |
+| POST | `/passes/:id/reject` | Assigned approver | Reject with `{note}` |
+| POST | `/passes/:id/cancel` | Owner, admin | Cancel a pending or approved pass |
+| GET | `/passes/:id/qr` | Owner, admin | Separate `exit_token` and `return_token`, QR SVG/data URLs, and expiry values |
 
-Pass status: `pending → approved → out → returned`, or `rejected`, `cancelled`, `expired`.
-Computed fields: `overdue`, `minutes_overdue`, `minutes_remaining`, `is_late`.
+Approval stages are read in order from `gate_pass_settings.approvalWorkflow`; supported levels are `MENTOR`,
+`FACULTY`, `HOD`, and `CAMPUS_ADMIN`. Stage decisions are saved in `gate_passes.approvals`.
 
-## Gate
-| | | Roles | |
+The exit QR is valid only for an approved pass. The return QR becomes valid only after the exit scan. Both
+tokens are random, one-use values; the database stores a SHA-256 hash for lookup and an authenticated encrypted
+copy for QR display. Scans are atomically recorded in the pass's embedded `movements` array.
+
+## Security gate and geofences
+
+| Method | Path | Access | Purpose |
 |---|---|---|---|
-| POST | `/gate/verify` `{token}` or `{pass_no}` | G,A | read-only preview: `{pass, evaluation:{ok,action,late,reasons,code}}` |
-| POST | `/gate/confirm` `{token|pass_no, gate?, lat?, lng?, note?}` | G,A | records exit (approved→out) or return (out→returned) automatically; flags late returns |
-| GET | `/gate/board` | G,T,A | students currently out + overdue + last GPS state |
-| GET | `/gate/recent` | G,A | your last 20 scans |
+| POST | `/gate/verify` | Security, admin | Read-only preview using `{token}` or `{pass_no}` |
+| POST | `/gate/confirm` | Security, admin | Confirm a scan with GPS `{lat,lng,accuracy}`, optional `gate` and `note` |
+| POST | `/gate/scan` | Security, admin | Alias for `/gate/confirm` |
+| GET | `/gate/board` | Security, admin | Students currently outside, overdue state, and last scan fence result |
+| GET | `/gate/recent` | Security, admin | Current guard's recent scans |
+| GET | `/geo/fences` | Signed in | Active fences; admins may pass `?all=1` |
+| POST | `/geo/fences` | Admin | Create a circle or polygon fence |
+| PUT | `/geo/fences/:id` | Admin | Update a fence |
+| DELETE | `/geo/fences/:id` | Admin | Delete a fence |
+| POST | `/geo/check` | Security, admin | Check a supplied coordinate against active fences |
 
-## Geo-fencing
-| | | Roles | |
+Gate confirmation always requires a valid security-device position and accuracy. If
+`requireGateGeofence` is enabled, an outside or unconfigured boundary blocks the scan unless
+`override_geofence: true` and a non-empty `note` are supplied. Overrides are recorded in `audit_logs`.
+
+Continuous student GPS endpoints (`/geo/ping`, `/geo/status`, `/geo/trail/:studentId`) return `410 Gone`.
+No student position is collected during pass requests or background use.
+
+## Notifications, reports, and settings
+
+| Method | Path | Access | Purpose |
 |---|---|---|---|
-| GET | `/geo/fences` (`?all=1` admin) | any | |
-| POST/PUT/DELETE | `/geo/fences[/:id]` | A | circle `{name,kind:'campus'|'gate',shape:'circle',center_lat,center_lng,radius_m}` or polygon `{shape:'polygon',polygon:[[lat,lng],...]}` |
-| POST | `/geo/check` `{lat,lng,kind?}` | any | `{configured,inside,distance_m,fence}` |
-| POST | `/geo/ping` `{lat,lng,accuracy}` | S | store position, detect boundary crossings, alert security/staff |
-| GET | `/geo/status` | S | last known state |
-| GET | `/geo/trail/:studentId` | T,G,A | last 100 pings |
+| GET | `/notifications?unread=1&limit=30` | Signed in | Notification inbox |
+| GET | `/notifications/stream?token=...` | Signed in | Server-sent notification stream |
+| POST | `/notifications/read-all` | Signed in | Mark notifications read |
+| POST | `/notifications/:id/read` | Signed in | Mark one notification read |
+| GET | `/movements` | Signed in | Paginated movement history; scoped for students/faculty/HOD |
+| GET | `/movements/export.csv` | Faculty, HOD, security, admin | CSV report (up to 20,000 rows) |
+| GET | `/stats` | Signed in | Dashboard counters |
+| GET | `/settings` | Signed in | Current workflow, geofence, time, and late-return settings |
+| PUT | `/settings` | Admin | Update validated settings |
+| GET | `/meta` | Public | Layouts, roles, reasons, and public configuration |
+| GET | `/health` | Public | Service health |
 
-## Notifications
-`GET /notifications?unread=1&limit=` · `POST /notifications/:id/read` · `POST /notifications/read-all` ·
-`GET /notifications/stream?token=<jwt>` (Server-Sent Events: `event: notification`, `data: {...}`).
-
-## Other
-`GET /movements?type=&from=&to=&student_id=&late=1&q=&limit=&offset=` (students: own only) · `GET /movements/export.csv` (T,G,A) ·
-`GET /stats` · `GET|PUT /settings` (PUT: admin) · `GET /users`, `POST /users`, `PATCH /users/:id` (admin; staff can list students) ·
-`GET /meta` and `GET /health` (public).
-
-## Notification types
-`pass_requested`, `pass_submitted`, `pass_approved`, `pass_rejected`, `pass_cancelled`, `pass_expired`, `exit_recorded`,
-`return_recorded`, `late_return`, `overdue`, `overdue_escalation`, `geofence_breach`, `geofence_warning`, `geofence_return`, `geofence_info`.
+Settings use API names in snake_case. `approval_workflow` is an ordered list of approval levels.
+`late_return_thresholds` is an ordered list of `{maxMinutes,classification}` entries. Supported classifications
+are `ON_TIME`, `MINOR_DELAY`, `MODERATE_DELAY`, `MAJOR_DELAY`, and `SEVERE_DELAY`.

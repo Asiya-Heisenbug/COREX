@@ -1,6 +1,6 @@
 'use strict';
 /** Geo maths: distance, circle / polygon containment and fence lookups. */
-const { db } = require('./db');
+const { getDb, objectId } = require('./mongo');
 
 const R = 6371000; // earth radius in metres
 const rad = (d) => (d * Math.PI) / 180;
@@ -26,11 +26,17 @@ function pointInPolygon(lat, lng, polygon) {
 
 function parseFence(row) {
   if (!row) return null;
-  const f = { ...row, active: !!row.active };
-  if (row.polygon) {
-    try { f.polygon = JSON.parse(row.polygon); } catch (_) { f.polygon = null; }
-  }
-  return f;
+  return {
+    id: row._id.toString(),
+    name: row.name,
+    kind: String(row.kind || 'CAMPUS').toLowerCase(),
+    shape: String(row.shape || (row.polygon ? 'POLYGON' : 'CIRCLE')).toLowerCase(),
+    center_lat: row.centerLat ?? null,
+    center_lng: row.centerLng ?? null,
+    radius_m: row.radiusMeters ?? null,
+    polygon: Array.isArray(row.polygon) ? row.polygon : null,
+    active: !!row.active,
+  };
 }
 
 /** Is a point inside a single fence? Returns { inside, distance_m } (distance to centre for circles). */
@@ -42,10 +48,10 @@ function containsPoint(fence, lat, lng) {
   return { inside: d <= fence.radius_m, distance_m: Math.round(d) };
 }
 
-function activeFences(kind) {
-  const rows = kind
-    ? db.all('SELECT * FROM geofences WHERE active = 1 AND kind = ?', kind)
-    : db.all('SELECT * FROM geofences WHERE active = 1');
+async function activeFences(kind) {
+  const query = { active: true };
+  if (kind) query.kind = String(kind).toUpperCase();
+  const rows = await getDb().collection('geofences').find(query).toArray();
   return rows.map(parseFence);
 }
 
@@ -54,8 +60,8 @@ function activeFences(kind) {
  * If no fence of that kind is configured, `configured` is false and `inside` is null
  * so callers can decide how to behave (we never block people because an admin hasn't set fences up yet).
  */
-function checkPosition(lat, lng, kind = 'campus') {
-  const fences = activeFences(kind);
+async function checkPosition(lat, lng, kind = 'campus') {
+  const fences = await activeFences(kind);
   if (!fences.length) return { configured: false, inside: null, fence: null, distance_m: null };
   let nearest = null;
   for (const f of fences) {

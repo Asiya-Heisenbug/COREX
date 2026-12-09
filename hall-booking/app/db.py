@@ -63,6 +63,7 @@ def init_db(app):
                 ("failed_login_attempts", "INTEGER NOT NULL DEFAULT 0"),
                 ("locked_until", "TEXT"),
                 ("token_version", "INTEGER NOT NULL DEFAULT 0"),
+                ("mentor_id", "INTEGER REFERENCES users(id)"),
             ],
             "notifications": [("link", "TEXT"), ("read_at", "TEXT")],
         }

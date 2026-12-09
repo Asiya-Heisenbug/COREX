@@ -46,8 +46,8 @@
       <strong>My College</strong>
       <nav>
         <a href="#home"  data-gp-nav="home">Home</a>
-        <a href="#queue" data-gp-nav="queue" data-gp-role="staff admin">Approvals</a>
-        <a href="#gate"  data-gp-nav="gate"  data-gp-role="security admin">Gate</a>
+        <a href="#queue" data-gp-nav="queue" data-gp-role="faculty hod">Approvals</a>
+        <a href="#gate"  data-gp-nav="gate"  data-gp-role="security">Gate</a>
       </nav>
       <span style="margin-left:auto"></span>
       <gp-notifications></gp-notifications>
@@ -56,7 +56,7 @@
 
     <main>
       <!-- Each data-gp-view is a "page". data-gp-default says who lands here first. -->
-      <section data-gp-view="home" data-gp-default="student staff admin security">
+      <section data-gp-view="home" data-gp-default="student faculty hod admin security">
         <h2>Welcome, <span data-gp-bind="name"></span></h2>
         <gp-stats></gp-stats>
 
@@ -68,11 +68,11 @@
         </div>
       </section>
 
-      <section data-gp-view="queue" data-gp-role="staff admin">
+      <section data-gp-view="queue" data-gp-role="faculty hod">
         <gp-approval-queue></gp-approval-queue>
       </section>
 
-      <section data-gp-view="gate" data-gp-role="security admin">
+      <section data-gp-view="gate" data-gp-role="security">
         <gp-gate-scanner></gp-gate-scanner>
         <gp-live-board></gp-live-board>
       </section>

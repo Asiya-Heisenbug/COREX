@@ -66,7 +66,7 @@
       var s = await GP.stats();
       var staff = user.role !== 'student';
       var defs = staff
-        ? [['pending', 'Pending approval', 'warn'], ['out_now', 'Currently out', ''], ['overdue', 'Overdue', 'bad'], ['exits_today', 'Exits today', ''], ['returns_today', 'Returns today', 'good'], ['late_returns_today', 'Late returns today', 'warn']]
+        ? [['pending_mentor', 'Waiting for faculty', 'warn'], ['pending_hod', 'Waiting for HOD', 'warn'], ['out_now', 'Currently out', ''], ['overdue', 'Overdue', 'bad'], ['exits_today', 'Exits today', ''], ['returns_today', 'Returns today', 'good'], ['late_returns_today', 'Late returns today', 'warn']]
         : [['pending', 'Awaiting approval', 'warn'], ['approved', 'Approved', 'good'], ['out', 'Out of campus', ''], ['returned', 'Completed', ''], ['late_returns', 'Late returns', 'bad']];
       var only = (this.getAttribute('items') || '').split(/[\s,]+/).filter(Boolean);
       if (only.length) defs = defs.filter(function (d) { return only.indexOf(d[0]) !== -1; });
@@ -92,7 +92,7 @@
         this.innerHTML = '<div class="gp-card"><h3>You already have an active pass</h3><p class="gp-muted">Only one pass can be active at a time.</p>' +
           '<div class="gp-row"><strong>' + esc(active.pass_no) + '</strong>' + U.chip(active.status) + '<span class="gp-muted">' + esc(active.destination || '') + '</span></div>' +
           '<div class="gp-muted gp-small" style="margin-top:6px">' + esc(U.dt(active.from_time)) + ' → ' + esc(U.dt(active.to_time)) + '</div>' +
-          (active.status === 'pending' ? '<div class="gp-actions" style="margin-top:10px"><button class="gp-btn gp-btn-sm" data-gp-action="cancel" data-id="' + active.id + '">Cancel request</button></div>' : '') + '</div>';
+          (['PENDING_MENTOR', 'PENDING_HOD'].indexOf(active.status) !== -1 ? '<div class="gp-actions" style="margin-top:10px"><button class="gp-btn gp-btn-sm" data-gp-action="cancel" data-id="' + active.id + '">Cancel request</button></div>' : '') + '</div>';
         return;
       }
       var from = new Date(Date.now() + 10 * 60000); from.setSeconds(0, 0);
@@ -108,7 +108,7 @@
         '<div class="gp-field gp-wide"><label>Details (required if reason is "Other")</label><textarea class="gp-input" name="reason" maxlength="500" placeholder="Short explanation for the approver"></textarea></div>' +
         '<div class="gp-field gp-wide gp-error gp-hide" data-gp-err></div>' +
         '<div class="gp-actions"><button class="gp-btn gp-btn-primary" type="submit">Submit request</button>' +
-        (meta.require_on_campus_to_request ? '<span class="gp-muted gp-small">Your location is checked: you must be on campus to request.</span>' : '') + '</div>' +
+        '<span class="gp-muted gp-small">Location is not tracked while requesting or using the student portal.</span></div>' +
         '</div></form>';
     }
     async onAction(a, el) {
@@ -127,9 +127,6 @@
       body.from_time = f.toISOString(); body.to_time = t.toISOString();
       btn.disabled = true;
       try {
-        if (this._meta && this._meta.require_on_campus_to_request) {
-          var p = await GP.geo.getPosition(); body.lat = p.lat; body.lng = p.lng;
-        }
         var pass = await GP.passes.create(body);
         U.toast('Request ' + pass.pass_no + ' submitted for approval', 'success');
         this.fire('pass-created', pass);
@@ -150,14 +147,18 @@
       this.innerHTML = this.itemsHtml(d.items, this.card);
     }
     card(p) {
-      var canQr = p.status === 'approved' || p.status === 'out';
-      var canCancel = p.status === 'pending' || p.status === 'approved';
+      var canQr = p.status === 'APPROVED' || p.status === 'OUT';
+      var canCancel = ['PENDING_MENTOR', 'PENDING_FACULTY', 'PENDING_HOD', 'PENDING_ADMIN', 'APPROVED'].indexOf(p.status) !== -1;
       var chips = U.chip(p.status) + (p.overdue ? ' <span class="gp-chip gp-chip-overdue">Overdue ' + esc(U.duration(p.minutes_overdue)) + '</span>' : '') + (p.is_late ? ' <span class="gp-chip gp-chip-late">Returned late</span>' : '');
       return '<div class="gp-item" data-gp-id="' + p.id + '"><div class="gp-item-head"><div><strong>' + esc(p.pass_no) + '</strong><div class="gp-muted gp-small">' + esc(p.reason_type) + (p.destination ? ' · ' + esc(p.destination) : '') + '</div></div><div>' + chips + '</div></div>' +
         '<dl class="gp-kv"><div><dt>Leave</dt><dd>' + esc(U.dt(p.from_time)) + '</dd></div><div><dt>Back by</dt><dd>' + esc(U.dt(p.to_time)) + '</dd></div>' +
         (p.exit_at ? '<div><dt>Left campus</dt><dd>' + esc(U.dt(p.exit_at)) + '</dd></div>' : '') + (p.return_at ? '<div><dt>Returned</dt><dd>' + esc(U.dt(p.return_at)) + '</dd></div>' : '') +
-        (p.approver_name ? '<div><dt>' + (p.status === 'rejected' ? 'Rejected by' : 'Approved by') + '</dt><dd>' + esc(p.approver_name) + '</dd></div>' : '') + '</dl>' +
-        (p.decision_note ? '<div class="gp-muted gp-small">Note: ' + esc(p.decision_note) + '</div>' : '') +
+        (p.mentor_name ? '<div><dt>Faculty mentor</dt><dd>' + esc(p.mentor_name) + '</dd></div>' : '') +
+        (p.mentor_approver_name ? '<div><dt>Faculty recommendation</dt><dd>' + esc(p.mentor_approver_name) + '</dd></div>' : '') +
+        (p.hod_name ? '<div><dt>HOD</dt><dd>' + esc(p.hod_name) + '</dd></div>' : '') +
+        (p.approver_name ? '<div><dt>' + (p.status === 'REJECTED' ? 'Final decision by' : 'Approved by') + '</dt><dd>' + esc(p.approver_name) + '</dd></div>' : '') + '</dl>' +
+        (p.mentor_decision_note ? '<div class="gp-muted gp-small">Faculty note: ' + esc(p.mentor_decision_note) + '</div>' : '') +
+        (p.decision_note ? '<div class="gp-muted gp-small">HOD note: ' + esc(p.decision_note) + '</div>' : '') +
         ((canQr || canCancel) ? '<div class="gp-actions" style="margin-top:8px">' + (canQr ? '<button class="gp-btn gp-btn-primary gp-btn-sm" data-gp-action="qr">Show QR code</button>' : '') + (canCancel ? '<button class="gp-btn gp-btn-sm" data-gp-action="cancel">Cancel</button>' : '') + '</div>' : '') + '</div>';
     }
     async onAction(a, el) {
@@ -183,25 +184,30 @@
       if (!id && user.role !== 'student') { this.innerHTML = ''; return; } // "current pass" only exists for students
       if (!id) {
         var a = (await GP.passes.active()).pass;
-        if (!a || (a.status !== 'approved' && a.status !== 'out')) {
+        if (!a || (a.status !== 'APPROVED' && a.status !== 'OUT')) {
           this.innerHTML = '<div class="gp-empty">' + (a ? 'Your pass is ' + esc(U.statusLabel(a.status).toLowerCase()) + '. The QR code appears once it is approved.' : 'You have no approved pass right now.') + '</div>'; return;
         }
         id = a.id;
       }
       var q = await GP.passes.qr(id), p = q.pass;
-      this.innerHTML = '<div class="gp-qr gp-card"><div class="gp-qr-img">' + q.svg + '</div><div class="gp-qr-no">' + esc(p.pass_no) + '</div>' +
+      var exitActive = p.status === 'APPROVED';
+      var returnActive = p.status === 'OUT';
+      var exit = '<div class="gp-qr-section"><h4>Exit QR code</h4><div class="gp-qr-img">' + q.exit_svg + '</div><p class="gp-muted gp-small">' +
+        (exitActive ? 'Present this code to security when leaving.' : 'This code has been used or is not currently active.') + '</p><a class="gp-btn gp-btn-sm" download="' + esc(p.pass_no) + '-exit.png" href="' + q.exit_data_url + '">Download exit QR</a></div>';
+      var ret = '<div class="gp-qr-section"><h4>Return QR code</h4><div class="gp-qr-img">' + q.return_svg + '</div><p class="gp-muted gp-small">' +
+        (returnActive ? 'Present this code to security when returning.' : 'This code becomes active after security records your exit.') + '</p><a class="gp-btn gp-btn-sm" download="' + esc(p.pass_no) + '-return.png" href="' + q.return_data_url + '">Download return QR</a></div>';
+      this.innerHTML = '<div class="gp-qr gp-card"><div class="gp-qr-no">' + esc(p.pass_no) + '</div>' +
         '<div>' + U.chip(p.status) + '</div>' +
         '<div class="gp-strong" style="margin-top:8px">' + esc(p.student_name) + (p.reg_no ? ' · ' + esc(p.reg_no) : '') + '</div>' +
         '<div class="gp-muted gp-small">' + esc(U.dt(p.from_time)) + ' → ' + esc(U.dt(p.to_time)) + (p.destination ? '<br>' + esc(p.destination) : '') + '</div>' +
-        '<p class="gp-muted gp-small" style="margin-top:10px">' + (p.status === 'out' ? 'Show this code again at the gate when you return.' : 'Show this code to the security guard at the gate.') + '</p>' +
-        '<a class="gp-btn gp-btn-sm" download="' + esc(p.pass_no) + '.png" href="' + q.data_url + '">Download image</a></div>';
+        '<div class="gp-grid-2" style="margin-top:14px">' + exit + ret + '</div></div>';
     }
   });
 
   /* ------------------------------------------------------------------ */
-  /* <gp-approval-queue>  (staff, admin) */
+  /* <gp-approval-queue>  (assigned faculty mentor or HOD) */
   def('gp-approval-queue', class extends E {
-    static get roles() { return 'staff admin'; }
+    static get roles() { return 'faculty hod admin'; }
     static get refreshSeconds() { return 30; }
     async load() {
       var d = await GP.passes.queue();
@@ -238,12 +244,12 @@
   });
 
   /* ------------------------------------------------------------------ */
-  /* <gp-pass-list status="" page-size="20" no-filters>  (staff, security, admin) - searchable history */
+  /* <gp-pass-list status="" page-size="20" no-filters> (faculty, HOD, security, admin) */
   def('gp-pass-list', class extends E {
-    static get roles() { return 'staff security admin'; }
+    static get roles() { return 'faculty hod security admin'; }
     init() { this._offset = 0; this._f = { status: this.getAttribute('status') || '', q: '', from: '', to: '' }; }
     skeleton() {
-      var st = ['', 'pending', 'approved', 'out', 'returned', 'rejected', 'cancelled', 'expired'];
+      var st = ['', 'PENDING_MENTOR', 'PENDING_HOD', 'APPROVED', 'OUT', 'CLOSED', 'REJECTED', 'CANCELLED', 'EXPIRED'];
       var f = this._f;
       this.innerHTML = (this.hasAttribute('no-filters') ? '' :
         '<form class="gp-filters" data-gp-submit="filter"><div class="gp-field"><label>Status</label><select class="gp-input" name="status">' + st.map(function (s) { return '<option value="' + s + '"' + (s === f.status ? ' selected' : '') + '>' + (s ? esc(U.statusLabel(s)) : 'All') + '</option>'; }).join('') + '</select></div>' +

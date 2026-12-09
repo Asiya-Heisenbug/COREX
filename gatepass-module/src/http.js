@@ -1,7 +1,7 @@
 'use strict';
 /** Small HTTP helpers: errors, async wrapper, auth middleware, CORS, rate limiting. */
-const { db } = require('./db');
 const { verifySession } = require('./security');
+const { findById, publicUser } = require('./services/mongo-users');
 const cfg = require('./config');
 
 class HttpError extends Error {
@@ -18,25 +18,23 @@ const conflict = (msg, extra) => new HttpError(409, msg, extra);
 
 const wrap = (fn) => (req, res, next) => Promise.resolve().then(() => fn(req, res, next)).catch(next);
 
-function publicUser(u) {
-  if (!u) return null;
-  const { password_hash, ...rest } = u; // eslint-disable-line no-unused-vars
-  return rest;
-}
-
-/** Attach req.user (or 401). Pass roles to restrict: auth('staff','admin'). */
+/** Attach req.user (or 401). Pass roles to restrict, e.g. auth('faculty','hod'). */
 function auth(...roles) {
-  return (req, res, next) => {
+  return wrap(async (req, res, next) => {
     const h = req.headers.authorization || '';
     const token = h.startsWith('Bearer ') ? h.slice(7) : req.query.token; // ?token= only for SSE/EventSource
     const payload = verifySession(token);
     if (!payload) return next(new HttpError(401, 'Please sign in'));
-    const user = db.get('SELECT * FROM users WHERE id = ?', payload.sub);
-    if (!user || !user.active) return next(new HttpError(401, 'Account is disabled or no longer exists'));
-    if (roles.length && !roles.includes(user.role)) return next(forbidden(`This action needs one of: ${roles.join(', ')}`));
+    const user = await findById(payload.sub);
+    if (!user || !user.active || !user.role) {
+      return next(new HttpError(401, 'Account is disabled or no longer exists'));
+    }
+    if (roles.length && !roles.includes(user.role)) {
+      return next(forbidden(`This action needs one of: ${roles.join(', ')}`));
+    }
     req.user = user;
-    next();
-  };
+    return next();
+  });
 }
 
 function cors(req, res, next) {

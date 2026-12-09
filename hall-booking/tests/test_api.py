@@ -108,6 +108,35 @@ def test_auth_flow(client):
     assert client.get("/api/users", headers=h).status_code == 403
 
 
+def test_admin_assigns_only_active_same_department_faculty_as_student_mentor(client):
+    admin = admin_headers(client)
+    users = client.get("/api/users", headers=admin).get_json()["data"]
+    faculty = next(user for user in users if user["role"] == "faculty" and user["department"] == "CSE")
+    hod = next(user for user in users if user["role"] == "hod" and user["department"] == "CSE")
+    created = client.post(
+        "/api/users",
+        headers=admin,
+        json={
+            "name": "Gate Pass Student",
+            "email": "gate.student@test.edu",
+            "temporary_password": "temporary123",
+            "role": "student",
+            "department": "CSE",
+        },
+    )
+    assert created.status_code == 201
+    student_id = created.get_json()["data"]["id"]
+
+    assigned = client.put(
+        f"/api/users/{student_id}", headers=admin, json={"mentor_id": faculty["id"]}
+    )
+    assert assigned.status_code == 200
+    assert assigned.get_json()["data"]["mentor_id"] == faculty["id"]
+    assert client.put(
+        f"/api/users/{student_id}", headers=admin, json={"mentor_id": hod["id"]}
+    ).status_code == 422
+
+
 # ------------------------------------------------------------------ booking lifecycle
 def test_full_lifecycle(client):
     user, hod, admin = register(client, "u@x.com"), hod_headers(client), campus_admin_headers(client)

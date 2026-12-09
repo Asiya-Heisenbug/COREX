@@ -2,9 +2,8 @@
 const express = require('express');
 const path = require('path');
 const cfg = require('./config');
-const { db } = require('./db');
+const { initialize } = require('./mongo');
 const { cors, errorHandler, HttpError } = require('./http');
-const { hashPassword } = require('./security');
 const jobs = require('./services/jobs');
 const routes = require('./routes/misc');
 
@@ -14,7 +13,7 @@ const PUBLIC_DIR = path.join(cfg.root, 'public');
 function createApiRouter() {
   const api = express.Router();
   api.use(express.json({ limit: '100kb' }));
-  api.get('/health', (req, res) => res.json({ ok: true, time: new Date().toISOString(), db: db.driver }));
+  api.get('/health', (req, res) => res.json({ ok: true, time: new Date().toISOString(), db: cfg.mongoDbName }));
   api.use('/meta', routes.meta);
   api.use('/auth', require('./routes/auth'));
   api.use('/users', require('./routes/users'));
@@ -30,23 +29,18 @@ function createApiRouter() {
   return api;
 }
 
-/** First-run bootstrap: create an admin + a placeholder campus boundary so the UI is usable immediately. */
+/** Connect to MongoDB and ensure module indexes and settings exist. */
 function bootstrap() {
-  if (db.get('SELECT COUNT(*) AS c FROM users').c === 0) {
-    const email = process.env.ADMIN_EMAIL || 'admin@college.edu';
-    const password = process.env.ADMIN_PASSWORD || 'Admin@12345';
-    db.run(`INSERT INTO users(role,name,email,password_hash) VALUES('admin','Administrator',?,?)`, email, hashPassword(password));
-    console.log(`\n  First run: created admin account  ${email}  /  ${password}   <- change this password!\n`);
-  }
-  if (db.get('SELECT COUNT(*) AS c FROM geofences').c === 0) {
-    // Placeholder centre; the admin must set the real campus location (Geofence tab -> "Use my location").
-    db.run(`INSERT INTO geofences(name,kind,shape,center_lat,center_lng,radius_m) VALUES('Main Campus','campus','circle',12.9716,77.5946,500)`);
-  }
+  return initialize();
 }
 
 function createApp({ startJobs = true } = {}) {
-  bootstrap();
   const app = express();
+  const ready = bootstrap().then(() => {
+    if (startJobs) jobs.start();
+  });
+  app.locals.ready = ready;
+  app.use((req, res, next) => ready.then(() => next()).catch(next));
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
   app.use((req, res, next) => {
@@ -63,7 +57,6 @@ function createApp({ startJobs = true } = {}) {
   app.use(express.static(PUBLIC_DIR, { extensions: ['html'] }));
 
   app.use(errorHandler);
-  if (startJobs) jobs.start();
   return app;
 }
 
@@ -73,10 +66,13 @@ function createApp({ startJobs = true } = {}) {
  * -> API at /api/*, front-end kit + layouts at /gatepass/ (e.g. /gatepass/layouts/classic/index.html)
  */
 function mount(app, { staticPath = '/gatepass', startJobs = true } = {}) {
-  bootstrap();
+  const ready = bootstrap().then(() => {
+    if (startJobs) jobs.start();
+  });
+  app.locals.ready = ready;
+  app.use((req, res, next) => ready.then(() => next()).catch(next));
   app.use('/api', cors, createApiRouter());
   app.use(staticPath, express.static(PUBLIC_DIR, { extensions: ['html'] }));
-  if (startJobs) jobs.start();
   return app;
 }
 

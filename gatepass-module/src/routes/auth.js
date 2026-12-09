@@ -1,34 +1,49 @@
 'use strict';
+
 const express = require('express');
-const { db, audit } = require('../db');
-const { hashPassword, verifyPassword, signSession } = require('../security');
-const { wrap, auth, publicUser, bad, HttpError, rateLimiter, str } = require('../http');
+const bcrypt = require('bcryptjs');
+const { signSession } = require('../security');
+const {
+  hydrateUser,
+  apiRole,
+  isActiveUser,
+  passwordHashFor,
+  findByEmail,
+} = require('../services/mongo-users');
+const { audit } = require('../services/audit');
+const { wrap, auth, publicUser: safeUser, HttpError, rateLimiter, str } = require('../http');
 
 const r = express.Router();
 const limit = rateLimiter({ windowMs: 15 * 60 * 1000, max: 15 });
 
-/** POST /api/auth/login  { email, password }  ->  { token, user } */
-r.post('/login', limit((req) => `${req.ip}|${String(req.body.email || '').toLowerCase()}`), wrap((req, res) => {
-  const email = str(req.body.email, { required: true, name: 'Email', max: 200 });
-  const password = str(req.body.password, { required: true, name: 'Password', max: 200 });
-  const user = db.get('SELECT * FROM users WHERE email = ?', email);
-  if (!user || !verifyPassword(password, user.password_hash)) throw new HttpError(401, 'Incorrect email or password');
-  if (!user.active) throw new HttpError(403, 'This account has been disabled. Contact the administrator.');
-  audit(user.id, 'auth.login', 'user', user.id);
-  res.json({ token: signSession(user), user: publicUser(user) });
+r.post('/login', limit((req) => `${req.ip}|${String((req.body || {}).email || '').toLowerCase()}`), wrap(async (req, res) => {
+  const email = str((req.body || {}).email, { required: true, name: 'Email', max: 200 }).toLowerCase();
+  const password = (req.body || {}).password;
+  if (typeof password !== 'string' || password.length === 0 || password.length > 200) {
+    throw new HttpError(400, 'Password is required');
+  }
+  const userDocument = await findByEmail(email);
+  if (!userDocument) throw new HttpError(401, 'Incorrect email or password');
+  if (String(userDocument.status || '').toUpperCase() === 'LOCKED') {
+    throw new HttpError(429, 'This account is locked. Contact the administrator.');
+  }
+  if (!isActiveUser(userDocument)) throw new HttpError(403, 'This account has been disabled. Contact the administrator.');
+  if (!apiRole(userDocument.roleName || userDocument.role)) {
+    throw new HttpError(403, 'This account does not have a GatePass role.');
+  }
+  const passwordHash = passwordHashFor(userDocument);
+  const validPassword = passwordHash ? await bcrypt.compare(password, passwordHash) : false;
+  if (!validPassword) throw new HttpError(401, 'Incorrect email or password');
+
+  const user = await hydrateUser(userDocument);
+  await audit(user.id, 'auth.login', 'user', user.id);
+  res.json({ token: signSession(user), user: safeUser(user) });
 }));
 
-/** GET /api/auth/me */
-r.get('/me', auth(), wrap((req, res) => res.json({ user: publicUser(req.user) })));
+r.get('/me', auth(), wrap((req, res) => res.json({ user: safeUser(req.user) })));
 
-/** POST /api/auth/change-password { current, next } */
-r.post('/change-password', auth(), wrap((req, res) => {
-  const { current, next } = req.body || {};
-  if (!verifyPassword(current || '', req.user.password_hash)) throw bad('Current password is incorrect');
-  if (!next || String(next).length < 8) throw bad('New password must be at least 8 characters');
-  db.run('UPDATE users SET password_hash = ? WHERE id = ?', hashPassword(next), req.user.id);
-  audit(req.user.id, 'auth.change_password', 'user', req.user.id);
-  res.json({ ok: true });
+r.post('/change-password', auth(), wrap(() => {
+  throw new HttpError(403, 'Change your password in the Campus Operations account system.');
 }));
 
 module.exports = r;
