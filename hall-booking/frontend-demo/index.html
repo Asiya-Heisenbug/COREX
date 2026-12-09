@@ -1,0 +1,1188 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#FAF7F2">
+<title>Hall Seating Planner</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    color-scheme: dark;
+    --bg:#0b1227; --sidebar:#101a35; --panel:#121d39; --panel-2:#172448;
+    --line:#26375f; --ink:#f2f6ff; --muted:#a9b8d7; --blue:#2875ff;
+    --blue-2:#1e54e8; --cyan:#11c5ed; --pink:#ec4c91; --purple:#9258ef;
+    --green:#21d487; --shadow:0 18px 50px #03081766;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; color:var(--ink); background:
+    radial-gradient(ellipse at 75% -15%,#1d3973 0,transparent 38%),var(--bg);
+    font:15px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif; }
+  button,input { font:inherit; }
+  button { color:inherit; }
+  .shell { min-height:100vh; display:grid; grid-template-columns:192px minmax(0,1fr); }
+  .sidebar { background:linear-gradient(180deg,#121d3b,#101a35 70%,#0d1730);
+    border-right:1px solid #26345a; display:flex; flex-direction:column; padding:24px 12px; }
+  .brand { text-align:center; padding:0 8px 32px; }
+  .brand-mark { width:58px;height:58px;border:1px solid #7790c2;border-radius:50%;
+    display:grid;place-items:center;margin:0 auto 12px;color:#dce7ff;font-weight:800;letter-spacing:1px; }
+  .brand strong { display:block;font-size:13px;line-height:1.35; }
+  .brand small { color:var(--muted);font-size:11px; }
+  .nav { display:grid;gap:8px; }
+  .nav button { text-align:left;border:0;border-radius:10px;padding:12px 13px;background:transparent;
+    color:#b8c6e4;cursor:pointer;transition:background .18s,transform .18s; }
+  .nav button:hover { background:#ffffff0b;transform:translateX(2px); }
+  .nav button.active { color:white;background:linear-gradient(110deg,#3281ff,#1d55e9);
+    box-shadow:0 8px 22px #1f63f355; }
+  .nav-icon { display:inline-grid;width:24px;margin-right:8px;font-size:17px; }
+  .sidebar-note { margin-top:auto;text-align:center;color:#8da2cf;font:italic 13px Georgia,serif;padding-top:35px; }
+  .content { min-width:0; }
+  .topbar { min-height:88px;padding:18px 26px;border-bottom:1px solid #202f52;
+    display:flex;align-items:center;gap:14px;justify-content:space-between; }
+  .title-wrap { display:flex;align-items:center;gap:14px; }
+  .title-icon { width:45px;height:45px;border-radius:13px;background:#1a3b82;color:#66a1ff;
+    display:grid;place-items:center;font-size:22px; }
+  h1 { font-size:22px;line-height:1.2;margin:0;letter-spacing:-.3px; }
+  .subtitle { display:block;color:#b1bfdb;font-size:13px;margin-top:3px; }
+  .portal-user { border:1px solid var(--line);border-radius:24px;padding:9px 14px;
+    background:#101a34;display:flex;align-items:center;gap:9px;color:#dbe5fa; }
+  .portal-user small { color:var(--muted); }
+  .page { padding:18px 22px 34px;max-width:1640px;margin:auto; }
+  .booking-layout { display:grid;grid-template-columns:minmax(0,1fr) 315px;gap:16px;align-items:start; }
+  .main-column,.right-column { min-width:0;display:grid;gap:14px; }
+  .panel { min-width:0;background:linear-gradient(145deg,#172340eF,#111b34f5);border:1px solid var(--line);
+    border-radius:16px;padding:17px;box-shadow:var(--shadow); }
+  .panel h2 { font-size:16px;margin:0 0 14px;font-weight:650; }
+  .section-heading { display:flex;align-items:center;gap:9px; }
+  .section-icon { color:#aac7ff;font-size:19px; }
+  .date-header { display:flex;align-items:center;justify-content:space-between;gap:10px; }
+  .date-strip { display:flex;gap:8px;min-width:0;overflow-x:auto;padding:2px 2px 8px;scrollbar-color:#405b92 transparent; }
+  .date-item { flex:0 0 58px;min-height:76px;border:1px solid #2a395d;border-radius:12px;
+    background:linear-gradient(180deg,#1a294a,#17233f);cursor:pointer;text-align:center;padding:8px 4px;
+    color:#c8d4eb;transition:.18s; }
+  .date-item:hover { border-color:#4c83ec; }
+  .date-item.selected { color:white;border-color:#56a1ff;background:linear-gradient(160deg,#3281ff,#194bd8);
+    box-shadow:0 0 0 2px #4c9aff55,0 8px 18px #1760e777; }
+  .date-item .day { display:block;font-size:11px;opacity:.9; }
+  .date-item .number { display:block;font-weight:750;font-size:20px;line-height:1.2; }
+  .date-item .month { display:block;font-size:10px; }
+  .circle-btn { flex:0 0 34px;height:34px;border-radius:50%;border:1px solid #34466d;background:#131f3b;
+    color:#c9d8f6;cursor:pointer;font-size:19px; }
+  .date-control { display:flex;align-items:center;gap:9px;min-width:0; }
+  .session-row { display:flex;gap:8px;flex-wrap:wrap;margin-top:10px; }
+  .session-chip { padding:7px 12px;border:1px solid #304268;border-radius:20px;background:#121e39;
+    color:#c6d4ef;cursor:pointer; }
+  .session-chip.selected { background:#154b82;border-color:var(--cyan);color:#e9fbff; }
+  .session-chip:disabled { opacity:.4;cursor:not-allowed; }
+  .legend { display:flex;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:12px; }
+  .legend span { display:inline-flex;align-items:center;gap:6px; }
+  .swatch { width:12px;height:12px;border-radius:4px;display:inline-block; }
+  .swatch.available { background:var(--blue); }
+  .swatch.booked { background:var(--pink); } .swatch.mine { background:var(--purple); }
+  .seat-panel { padding:14px 16px 16px; }
+  .seat-head { display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap; }
+  .screen { margin:10px auto 12px;width:min(72%,640px);text-align:center;padding:3px;border-radius:18px;
+    color:#e4eeff;font-size:10px;font-weight:650;letter-spacing:.3px;
+    background:linear-gradient(90deg,#1748d6,#2b6eff,#1748d6);box-shadow:0 7px 18px #1b55e94a; }
+  .seat-map { --seat-columns:14;display:grid;gap:4px;width:fit-content;max-width:100%;
+    margin:0 auto;overflow:hidden; }
+  .seat-row { display:grid;grid-template-columns:14px minmax(0,1fr) 14px;align-items:center;gap:5px;min-width:0; }
+  .row-label { color:#91a7d0;text-align:center;font-weight:650;font-size:9px; }
+  .row-seats { display:grid;grid-template-columns:repeat(var(--seat-columns),minmax(0,22px));gap:3px;min-width:0; }
+  .seat-visual { display:block;height:11px;min-width:0;border-radius:4px;background:#253552; }
+  .seat-visual.available { background:linear-gradient(145deg,#3186ff,#2363df); }
+  .seat-visual.booked { background:var(--pink);opacity:.9; }
+  .seat-visual.mine { background:var(--purple); }
+  .preview-note { color:var(--muted);font-size:11px;margin:6px 0 0;text-align:center; }
+  .circle-btn:focus-visible,.primary:focus-visible,.hall-option:focus-visible,.secondary:focus-visible {
+    outline:3px solid #b7eeff;outline-offset:2px; }
+  .hall-picker { display:flex;gap:8px;flex-wrap:wrap;margin-top:12px; }
+  .hall-option { border:1px solid #304268;border-radius:10px;background:#111d38;padding:8px 12px;
+    cursor:pointer;text-align:left;min-width:135px; }
+  .hall-option.selected { border-color:#5599ff;background:#183c76;box-shadow:0 0 0 1px #5599ff55; }
+  .hall-option strong { display:block;font-size:12px; }
+  .hall-option small { color:var(--muted); }
+  .attendee-control { display:grid;gap:6px;margin:12px 0; }
+  .attendee-control label { color:#c9d6ef;font-size:12px;font-weight:600; }
+  .attendee-control input { width:100%;border:1px solid #354970;border-radius:9px;
+    background:#0c1730;color:white;padding:10px 11px; }
+  .recommendation { border:1px solid #344a78;border-radius:11px;padding:11px;background:#101b35;color:#c9d6ef;font-size:12px; }
+  .recommendation strong { display:block;color:#f2f6ff;font-size:14px;margin:3px 0; }
+  .recommendation small { color:var(--muted);display:block; }
+  .recommendation .secondary { margin-top:9px; }
+  .preview-details { margin-top:10px; }
+  .status-pill { display:inline-flex;align-items:center;gap:7px;background:#0e543f;color:#5cf0a5;
+    padding:4px 10px;border-radius:18px;font-size:12px; }
+  .dot { width:9px;height:9px;border-radius:50%;background:var(--green); }
+  .detail-line { display:flex;gap:10px;align-items:flex-start;color:#c4d2ec;margin:12px 0;font-size:13px; }
+  .detail-line b { color:#f2f6ff; }
+  .info-list { padding-left:19px;margin:0;color:#c2d0e9;font-size:13px; }
+  .info-list li { margin:7px 0; }
+  .primary { width:100%;border:0;border-radius:12px;padding:13px 15px;background:linear-gradient(100deg,#3181ff,#2056e5);
+    box-shadow:0 10px 24px #1e5ce855;color:white;font-weight:700;cursor:pointer;transition:filter .15s,transform .15s; }
+  .primary:hover { filter:brightness(1.12);transform:translateY(-1px); }
+  .primary:disabled { opacity:.5;cursor:not-allowed;transform:none; }
+  .message { border:1px solid #a95069;background:#4b1f35;color:#ffdce6;border-radius:10px;padding:10px 12px;margin:8px 0; }
+  .message.success { border-color:#208359;background:#133e35;color:#c5ffe1; }
+  .skeleton { height:19px;background:linear-gradient(90deg,#1a2947,#283b62,#1a2947);background-size:200% 100%;
+    animation: shimmer 1.4s infinite;border-radius:8px; }
+  @keyframes shimmer { to { background-position:-200% 0; } }
+  .view-panel { min-height:260px; }
+  .reservation { display:flex;justify-content:space-between;align-items:center;gap:12px;
+    border:1px solid var(--line);background:#121f3c;border-radius:12px;padding:14px;margin:10px 0; }
+  .reservation strong { display:block; } .reservation small { color:var(--muted); }
+  .secondary { border:1px solid #40547e;border-radius:9px;background:#1a2a4d;padding:8px 12px;cursor:pointer; }
+  .empty { color:var(--muted);text-align:center;padding:38px 12px; }
+  #signIn { position:fixed;inset:0;z-index:5;display:grid;place-items:center;background:#090f20ee;padding:18px; }
+  #signIn.hidden { display:none; }
+  .auth-card { width:min(430px,100%);border:1px solid #344a78;border-radius:18px;padding:26px;
+    background:linear-gradient(145deg,#192849,#111a33);box-shadow:var(--shadow); }
+  .auth-card h2 { margin:0 0 5px; } .auth-card p { color:var(--muted);margin:0 0 18px; }
+  .auth-card label { display:block;color:#c9d6ef;font-size:13px;margin:12px 0 5px; }
+  .auth-card input[type=email],.auth-card input[type=password],.auth-card input[type=text] {
+    width:100%;border:1px solid #354970;border-radius:9px;background:#0c1730;color:white;padding:11px; }
+  .auth-row { display:flex;gap:9px;align-items:center; }
+  .auth-row input { flex:1;min-width:0; }
+  .auth-link { color:#84b6ff;text-decoration:none;cursor:pointer;background:none;border:0;padding:0; }
+  .remember { display:flex!important;align-items:center;gap:7px; }
+  .hidden { display:none!important; }
+  @media(max-width:1050px) {
+    .booking-layout { grid-template-columns:minmax(0,1fr) 275px; }
+  }
+  @media(max-width:800px) {
+    .shell { grid-template-columns:1fr; }
+    .sidebar { position:sticky;top:0;z-index:3;flex-direction:row;align-items:center;padding:7px 10px;
+      border-right:0;border-bottom:1px solid var(--line); }
+    .brand { display:flex;align-items:center;gap:8px;text-align:left;padding:0 8px;min-width:0; }
+    .brand-mark { width:38px;height:38px;margin:0;font-size:11px; }
+    .brand small,.sidebar-note { display:none; }
+    .brand strong { font-size:11px;max-width:120px; }
+    .nav { display:flex;gap:4px;margin-left:auto; }
+    .nav button { padding:9px 10px;font-size:12px; }
+    .nav-icon { width:auto;margin:0 4px 0 0; }
+    .topbar { min-height:72px;padding:12px 16px; }
+    .page { padding:13px 13px 28px; }
+    .booking-layout { grid-template-columns:1fr; }
+    .right-column { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  }
+  @media(max-width:520px) {
+    .sidebar { align-items:stretch;flex-direction:column;gap:6px;padding:8px; }
+    .brand { display:none; }
+    .nav { width:100%;justify-content:space-around; }
+    .nav button { flex:1;text-align:center;padding:8px 3px;font-size:11px; }
+    .nav-icon { display:block;font-size:16px;margin:0 auto 2px; }
+    .portal-user { padding:7px 10px;font-size:12px; }
+    h1 { font-size:18px; } .subtitle { font-size:11px; }
+    .title-icon { width:38px;height:38px; }
+    .panel { padding:13px;border-radius:13px; }
+    .right-column { grid-template-columns:1fr; }
+    .row-seats { gap:3px; }
+    .seat-visual { height:9px;border-radius:3px; }
+    .date-item { flex-basis:54px; }
+    .hall-option { min-width:calc(50% - 5px); }
+  }
+</style>
+<link rel="stylesheet" href="/client/hall-booking-theme.css">
+</head>
+<body>
+<div id="signIn">
+  <form class="auth-card" id="authForm">
+    <h2 id="authTitle">Hall Seating Planner</h2>
+    <p id="authDescription">Sign in to view the hall seating plan.</p>
+    <div id="authMessage"></div>
+    <div id="loginFields">
+      <label for="email">Email</label><input id="email" type="email" autocomplete="username" required>
+      <label for="password">Password</label>
+      <div class="auth-row"><input id="password" type="password" autocomplete="current-password" required>
+        <button class="secondary" type="button" id="togglePassword">Show</button></div>
+      <label class="remember"><input id="rememberMe" type="checkbox" checked> Remember me</label>
+      <button class="primary" type="submit" id="loginButton">Sign in</button>
+      <p style="margin:15px 0 0"><button class="auth-link" type="button" id="forgotButton">Forgot password?</button></p>
+    </div>
+    <div id="resetFields" class="hidden">
+      <label for="newPassword">New password</label>
+      <input id="newPassword" type="password" minlength="8" autocomplete="new-password">
+      <button class="primary" type="button" id="resetButton">Reset password</button>
+    </div>
+    <div id="forcedPasswordFields" class="hidden">
+      <label for="temporaryPassword">Current temporary password</label>
+      <input id="temporaryPassword" type="password" autocomplete="current-password">
+      <label for="forcedNewPassword">New password</label>
+      <input id="forcedNewPassword" type="password" minlength="8" autocomplete="new-password">
+      <button class="primary" type="button" id="forcedPasswordButton">Update password</button>
+    </div>
+  </form>
+</div>
+<div class="shell">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand"><div class="brand-mark" aria-hidden="true">SDNB</div>
+      <div><strong>SDNB Vaishnav College</strong><small>for Women · Student Portal</small></div>
+    </div>
+    <button class="mobile-menu-button" type="button" id="mobileMenuButton" aria-label="Toggle navigation" aria-expanded="false" aria-controls="mainNav">☰</button>
+    <nav class="nav" id="mainNav" aria-label="Main navigation">
+      <button class="active" data-page="book"><span class="nav-icon">▦</span>Seat Planner</button>
+      <button data-page="mine"><span class="nav-icon">▤</span>My Bookings</button>
+      <button data-page="requests" data-role-nav="requester"><span class="nav-icon">▧</span>My requests</button>
+      <button data-page="hod" data-role-nav="hod"><span class="nav-icon">✓</span>HOD recommendations</button>
+      <button data-page="admin-pending" data-role-nav="campus-admin"><span class="nav-icon">◷</span>Pending approvals</button>
+      <button data-page="admin-all" data-role-nav="admin"><span class="nav-icon">▤</span>All bookings</button>
+      <button data-page="profile"><span class="nav-icon">◉</span>Profile</button>
+      <button id="logoutButton"><span class="nav-icon">⇥</span>Logout</button>
+    </nav>
+    <div class="sidebar-note">Learn · Lead · Grow</div>
+  </aside>
+  <section class="content">
+    <header class="topbar">
+      <div class="title-wrap"><div class="title-icon" aria-hidden="true">▦</div>
+        <div><h1>Hall Seating Planner</h1><span class="subtitle">Find the right hall and preview its seating layout</span></div>
+      </div>
+      <div class="notification-wrap">
+        <button class="notification-bell" type="button" id="notificationBell"
+          aria-label="Notifications" aria-expanded="false" aria-controls="notificationDropdown">
+          <span aria-hidden="true">♧</span><span>Notifications</span>
+          <span class="notification-count hidden" id="notificationCount" aria-label="Unread notifications">0</span>
+        </button>
+        <section class="notification-dropdown hidden" id="notificationDropdown" aria-label="Notifications">
+          <div class="notification-heading"><strong>Notifications</strong>
+            <button type="button" class="secondary" id="markAllNotificationsRead">Mark all read</button></div>
+          <div id="notificationList" aria-live="polite"><div class="skeleton" style="height:48px"></div></div>
+        </section>
+      </div>
+      <div class="portal-user"><span aria-hidden="true">♙</span><span id="userLabel">Student Portal</span><small>⌄</small></div>
+    </header>
+    <main class="page" id="pageContent">
+      <div class="booking-layout">
+        <div class="main-column">
+          <section class="panel">
+            <div class="date-header">
+              <h2 class="section-heading"><span class="section-icon">▦</span>Select date & session</h2>
+              <div class="date-control">
+                <button class="circle-btn" id="previousDates" aria-label="Previous dates">‹</button>
+                <button class="circle-btn" id="nextDates" aria-label="Next dates">›</button>
+              </div>
+            </div>
+            <div class="date-strip" id="dateStrip" aria-label="Available dates"></div>
+            <div class="session-row" id="sessionRow" aria-label="Booking session"></div>
+          </section>
+          <section class="panel seat-panel">
+            <div class="seat-head">
+              <h2 class="section-heading"><span class="section-icon">▦</span>Compact seating preview</h2>
+              <div class="legend" aria-label="Seat status legend">
+                <span><i class="swatch available"></i>Available</span>
+                <span><i class="swatch booked"></i>Booked</span>
+                <span><i class="swatch mine"></i>Your seat</span>
+              </div>
+            </div>
+            <div class="screen">SCREEN</div>
+            <div class="seat-map" id="seatMap" role="img" aria-label="Hall seating layout">
+              <div class="skeleton" style="height:160px"></div>
+            </div>
+            <p class="preview-note">Visualization only — seats cannot be selected or booked here.</p>
+          </section>
+        </div>
+        <aside class="right-column">
+          <section class="panel">
+            <h2 class="section-heading"><span class="section-icon">♙</span>Recommend a hall</h2>
+            <p class="subtitle">Enter the expected number of students. We’ll suggest the smallest hall that fits.</p>
+            <div class="attendee-control">
+              <label for="attendeeCount">Students attending</label>
+              <input id="attendeeCount" type="number" min="1" step="1" value="50" inputmode="numeric">
+            </div>
+            <div id="hallRecommendation" class="recommendation" aria-live="polite"></div>
+            <h2 class="section-heading" style="margin-top:16px"><span class="section-icon">▰</span>Available halls</h2>
+            <div class="hall-picker" id="hallPicker"><div class="skeleton" style="width:100%"></div></div>
+          </section>
+          <section class="panel">
+            <div class="hall-hero" id="hallPhoto">
+              <img id="hallHeroImage" src="/client/images/seminar-hall-1.jpg" alt="Seminar Hall 1 seating" loading="lazy">
+              <div class="hall-hero-caption"><small>Selected hall</small><strong id="hallName">Choose a hall</strong></div>
+            </div>
+            <span class="status-pill"><i class="dot"></i><span id="availabilityLabel">Loading availability</span></span>
+            <div class="detail-grid">
+              <div class="detail-stat"><small><span class="stat-icon" aria-hidden="true">◈</span>Total seats</small><strong id="capacityLabel">—</strong></div>
+              <div class="detail-stat"><small><span class="stat-icon" aria-hidden="true">◉</span>Available now</small><strong id="availabilityCount">—</strong></div>
+              <div class="detail-stat"><small><span class="stat-icon" aria-hidden="true">⌖</span>Building · Floor</small><strong id="locationLabel">Building and floor</strong></div>
+              <div class="detail-stat session-stat" id="hallDetails"><small><span class="stat-icon" aria-hidden="true">◷</span>Session</small><strong>Select a hall to view session details.</strong></div>
+            </div>
+          </section>
+        </aside>
+      </div>
+    </main>
+  </section>
+</div>
+<script src="/client/hallbooking-client.js"></script>
+<script>
+const api = new HallBookingClient("", { onUnauthorized: () => showSignIn("Your session expired. Please sign in again.") });
+const $ = selector => document.querySelector(selector);
+const esc = value => String(value ?? "").replace(/[&<>"']/g, char => ({
+  "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+}[char]));
+const hallImages = {
+  "Seminar Hall 1": "/client/images/seminar-hall-1.jpg",
+  "Seminar Hall 2": "/client/images/seminar-hall-2.jpg",
+  "Auditorium 1": "/client/images/auditorium-1.jpg"
+};
+const sessionOptions = [
+  { key:"morning", label:"Morning", start:"08:00", end:"12:00" },
+  { key:"afternoon", label:"Afternoon", start:"12:00", end:"16:00" },
+  { key:"evening", label:"Evening", start:"16:00", end:"20:00" }
+];
+let user = null;
+let halls = [];
+let allHalls = [];
+let selectedHallId = null;
+let selectedDate = localDate(new Date());
+let dateStripStart = selectedDate;
+let selectedSession = "morning";
+let layout = null;
+let activePage = "book";
+let notificationTimer = null;
+let notificationControlsBound = false;
+let resetToken = new URLSearchParams(location.search).get("reset_token");
+
+function localDate(date) {
+  return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")}`;
+}
+function parseLocalDate(value) {
+  const [year, month, day] = value.split("-").map(Number);
+  return new Date(year, month - 1, day);
+}
+function addDays(value, count) {
+  const date = parseLocalDate(value);
+  date.setDate(date.getDate() + count);
+  return localDate(date);
+}
+function message(element, text, success = false) {
+  element.innerHTML = text ? `<div class="message ${success ? "success" : ""}">${esc(text)}</div>` : "";
+}
+function showSignIn(text = "") {
+  $("#signIn").classList.remove("hidden");
+  message($("#authMessage"), text);
+}
+
+$("#togglePassword").onclick = () => {
+  const input = $("#password");
+  input.type = input.type === "password" ? "text" : "password";
+  $("#togglePassword").textContent = input.type === "password" ? "Show" : "Hide";
+};
+$("#authForm").onsubmit = async event => {
+  event.preventDefault();
+  $("#loginButton").disabled = true;
+  try {
+    user = await api.login($("#email").value.trim(), $("#password").value, $("#rememberMe").checked);
+    if (user.force_password_change) {
+      showForcedPasswordChange();
+      return;
+    }
+    await startPortal();
+  } catch (error) {
+    message($("#authMessage"), error.message);
+  } finally { $("#loginButton").disabled = false; }
+};
+function showForcedPasswordChange() {
+  $("#authTitle").textContent = "Change your temporary password";
+  $("#authDescription").textContent = "Set a new password before continuing.";
+  $("#loginFields").classList.add("hidden");
+  $("#forcedPasswordFields").classList.remove("hidden");
+}
+$("#forcedPasswordButton").onclick = async () => {
+  try {
+    await api.changePassword($("#temporaryPassword").value, $("#forcedNewPassword").value);
+    $("#forcedPasswordFields").classList.add("hidden");
+    $("#signIn").classList.add("hidden");
+    await startPortal();
+  } catch (error) { message($("#authMessage"), error.message); }
+};
+$("#forgotButton").onclick = async () => {
+  if (!$("#email").value.trim()) { message($("#authMessage"), "Enter your email address first."); return; }
+  try {
+    await api.requestPasswordReset($("#email").value.trim());
+    message($("#authMessage"), "If that account exists, password reset instructions have been sent.", true);
+  } catch (error) { message($("#authMessage"), error.message); }
+};
+$("#resetButton").onclick = async () => {
+  try {
+    await api.resetPassword(resetToken, $("#newPassword").value);
+    history.replaceState(null, "", location.pathname);
+    resetToken = null;
+    $("#resetFields").classList.add("hidden");
+    $("#loginFields").classList.remove("hidden");
+    $("#authTitle").textContent = "Hall Seating Planner";
+    message($("#authMessage"), "Password reset. You can now sign in.", true);
+  } catch (error) { message($("#authMessage"), error.message); }
+};
+$("#logoutButton").onclick = async () => {
+  if (notificationTimer) window.clearInterval(notificationTimer);
+  notificationTimer = null;
+  await api.logout();
+  user = null;
+  showSignIn();
+};
+$("#mobileMenuButton").onclick = () => {
+  const isOpen = $("#sidebar").classList.toggle("menu-open");
+  $("#mobileMenuButton").setAttribute("aria-expanded", String(isOpen));
+};
+$("#mainNav").addEventListener("click", event => {
+  if (!event.target.closest("button")) return;
+  $("#sidebar").classList.remove("menu-open");
+  $("#mobileMenuButton").setAttribute("aria-expanded", "false");
+});
+
+async function startPortal() {
+  $("#userLabel").textContent = user.name || "Student Portal";
+  configureRoleNavigation();
+  bindNotificationControls();
+  if (user.force_password_change) {
+    $("#signIn").classList.remove("hidden");
+    showForcedPasswordChange();
+    return;
+  }
+  const blocks = await api.getBlocks();
+  allHalls = blocks.flatMap(block => block.halls).filter(hall => hall.is_active);
+  const preferred = blocks.find(block => block.name === "Evening Block");
+  halls = (preferred ? preferred.halls : blocks.flatMap(block => block.halls))
+    .filter(hall => hall.is_active);
+  if (!halls.length) throw new Error("No active halls are available.");
+  selectedHallId = halls[0].id;
+  const now = new Date();
+  const minuteOfDay = now.getHours() * 60 + now.getMinutes();
+  const todaySessions = sessionOptions.filter(session => {
+    const [hour, minute] = session.start.split(":").map(Number);
+    return hour * 60 + minute > minuteOfDay;
+  });
+  if (!todaySessions.length) {
+    selectedDate = addDays(selectedDate, 1);
+    dateStripStart = selectedDate;
+    selectedSession = "morning";
+  } else selectedSession = todaySessions[0].key;
+  $("#signIn").classList.add("hidden");
+  $("#pageContent").innerHTML = renderBookingPage();
+  bindNavigation();
+  await refreshBookingView();
+  await refreshNotifications();
+  if (notificationTimer) window.clearInterval(notificationTimer);
+  notificationTimer = window.setInterval(() => {
+    if (!document.hidden) refreshNotifications();
+  }, 30000);
+  window.setInterval(() => {
+    if (activePage === "book" && !document.hidden) refreshLayout(true);
+  }, 15000);
+}
+
+function configureRoleNavigation() {
+  const role = user.role;
+  const requesterRoles = ["user", "faculty", "event_coordinator", "hod", "campus_admin", "admin", "super_admin"];
+  document.querySelectorAll("[data-role-nav]").forEach(button => {
+    const required = button.dataset.roleNav;
+    const visible = required === "requester"
+      ? requesterRoles.includes(role)
+      : required === "hod"
+        ? role === "hod"
+        : required === "campus-admin"
+          ? role === "campus_admin"
+          : required === "admin" && ["admin", "campus_admin", "super_admin"].includes(role);
+    button.hidden = !visible;
+  });
+}
+
+function bindNotificationControls() {
+  if (notificationControlsBound) return;
+  notificationControlsBound = true;
+  $("#notificationBell").onclick = async () => {
+    const dropdown = $("#notificationDropdown");
+    const isOpen = dropdown.classList.toggle("hidden") === false;
+    $("#notificationBell").setAttribute("aria-expanded", String(isOpen));
+    if (isOpen) await refreshNotifications();
+  };
+  $("#markAllNotificationsRead").onclick = async () => {
+    try {
+      await api.markAllNotificationsRead();
+      await refreshNotifications();
+    } catch (error) {
+      $("#notificationList").innerHTML = `<div class="message">${esc(error.message)}</div>`;
+    }
+  };
+  $("#notificationDropdown").addEventListener("click", async event => {
+    const button = event.target.closest("[data-mark-notification-read]");
+    if (!button) return;
+    button.disabled = true;
+    try {
+      await api.markNotificationRead(Number(button.dataset.markNotificationRead));
+      await refreshNotifications();
+    } catch (error) {
+      $("#notificationList").innerHTML = `<div class="message">${esc(error.message)}</div>`;
+    } finally {
+      button.disabled = false;
+    }
+  });
+  document.addEventListener("click", event => {
+    if (event.target.closest(".notification-wrap")) return;
+    $("#notificationDropdown").classList.add("hidden");
+    $("#notificationBell").setAttribute("aria-expanded", "false");
+  });
+}
+
+async function refreshNotifications() {
+  try {
+    const notifications = await api.getNotifications({ per_page: 12 });
+    const unread = api.lastMeta ? api.lastMeta.unread_count : 0;
+    const badge = $("#notificationCount");
+    badge.textContent = unread > 99 ? "99+" : String(unread);
+    badge.classList.toggle("hidden", unread < 1);
+    $("#notificationList").innerHTML = notifications.length
+      ? notifications.map(item => `<article class="notification-item ${item.is_read ? "" : "unread"}">
+          <div><strong>${esc(item.title)}</strong><p>${esc(item.message)}</p>
+            <small>${esc(item.created_at)}</small></div>
+          ${item.is_read ? "" : `<button type="button" class="secondary" data-mark-notification-read="${item.id}">Mark read</button>`}
+        </article>`).join("")
+      : `<div class="empty">You’re all caught up.</div>`;
+  } catch (error) {
+    $("#notificationList").innerHTML = `<div class="message">${esc(error.message)}</div>`;
+  }
+}
+
+function renderBookingPage() {
+  return `<div class="booking-layout">
+    <div class="main-column">
+      <section class="panel">
+        <div class="date-header">
+          <h2 class="section-heading"><span class="section-icon">▦</span>Select date &amp; session</h2>
+          <div class="date-control">
+            <button class="circle-btn" id="previousDates" aria-label="Previous dates">‹</button>
+            <button class="circle-btn" id="nextDates" aria-label="Next dates">›</button>
+          </div>
+        </div>
+        <div class="date-strip" id="dateStrip"></div>
+        <div class="session-row" id="sessionRow"></div>
+      </section>
+      <section class="panel seat-panel">
+        <div class="seat-head">
+          <h2 class="section-heading"><span class="section-icon">▦</span>Compact seating preview</h2>
+          <div class="legend" aria-label="Seat status legend">
+            <span><i class="swatch available"></i>Available</span>
+            <span><i class="swatch booked"></i>Booked</span>
+            <span><i class="swatch mine"></i>Your seat</span>
+          </div>
+        </div>
+        <div class="screen">SCREEN</div>
+        <div class="seat-map" id="seatMap" role="img" aria-label="Hall seating layout"></div>
+        <p class="preview-note">Visualization only — seats cannot be selected or booked here.</p>
+      </section>
+    </div>
+    <aside class="right-column">
+      <section class="panel">
+        <h2 class="section-heading"><span class="section-icon">♙</span>Recommend a hall</h2>
+        <p class="subtitle">Enter the expected number of students. We’ll suggest the smallest hall that fits.</p>
+        <div class="attendee-control">
+          <label for="attendeeCount">Students attending</label>
+          <input id="attendeeCount" type="number" min="1" step="1" value="50" inputmode="numeric">
+        </div>
+        <div id="hallRecommendation" class="recommendation" aria-live="polite"></div>
+        <h2 class="section-heading" style="margin-top:16px"><span class="section-icon">▰</span>Available halls</h2>
+        <div class="hall-picker" id="hallPicker"></div>
+      </section>
+      <section class="panel">
+        <div class="hall-hero" id="hallPhoto">
+          <img id="hallHeroImage" src="/client/images/seminar-hall-1.jpg" alt="Seminar Hall 1 seating" loading="lazy">
+          <div class="hall-hero-caption"><small>Selected hall</small><strong id="hallName"></strong></div>
+        </div>
+        <span class="status-pill"><i class="dot"></i><span id="availabilityLabel"></span></span>
+        <div class="detail-grid">
+          <div class="detail-stat"><small><span class="stat-icon" aria-hidden="true">◈</span>Total seats</small><strong id="capacityLabel"></strong></div>
+          <div class="detail-stat"><small><span class="stat-icon" aria-hidden="true">◉</span>Available now</small><strong id="availabilityCount"></strong></div>
+          <div class="detail-stat"><small><span class="stat-icon" aria-hidden="true">⌖</span>Building · Floor</small><strong id="locationLabel"></strong></div>
+          <div class="detail-stat session-stat" id="hallDetails"></div>
+        </div>
+      </section>
+      <section class="panel booking-request-panel" id="bookingRequestPanel">
+        <h2 class="section-heading">Request this hall</h2>
+        <p class="subtitle" id="requestSlotSummary">Selected hall, date, and session will be included.</p>
+        <form id="bookingRequestForm">
+          <label for="requestTitle">Event title</label>
+          <input id="requestTitle" name="title" type="text" maxlength="160" required>
+          <label for="requestPurpose">Purpose (optional)</label>
+          <textarea id="requestPurpose" name="purpose" rows="3" maxlength="1000"></textarea>
+          <button class="primary" type="submit" id="submitBookingRequest">Submit request for HOD review</button>
+          <div id="bookingRequestMessage" aria-live="polite"></div>
+        </form>
+      </section>
+    </aside>
+  </div>`;
+}
+
+function bindNavigation() {
+  document.querySelectorAll(".nav button[data-page]").forEach(button => {
+    button.onclick = () => switchPage(button.dataset.page);
+  });
+  $("#attendeeCount").addEventListener("input", updateRecommendation);
+  $("#bookingRequestPanel").classList.toggle(
+    "hidden", !["faculty", "event_coordinator"].includes(user.role)
+  );
+  $("#bookingRequestForm").onsubmit = submitBookingRequest;
+  $("#previousDates").onclick = async () => {
+    dateStripStart = addDays(dateStripStart, -7);
+    const today = localDate(new Date());
+    if (dateStripStart < today) dateStripStart = today;
+    selectedDate = dateStripStart;
+    selectedSession = "morning";
+    await refreshBookingView();
+  };
+  $("#nextDates").onclick = async () => {
+    dateStripStart = addDays(dateStripStart, 7);
+    selectedDate = dateStripStart;
+    selectedSession = "morning";
+    await refreshBookingView();
+  };
+}
+
+async function refreshBookingView() {
+  renderDates();
+  renderSessions();
+  renderHalls();
+  updateRecommendation();
+  updateRequestSlotSummary();
+  await refreshLayout();
+}
+
+function updateRequestSlotSummary() {
+  const summary = $("#requestSlotSummary");
+  if (!summary) return;
+  const hall = halls.find(item => item.id === selectedHallId);
+  const session = sessionOptions.find(item => item.key === selectedSession);
+  if (!hall || !session) {
+    summary.textContent = "Choose a hall, date, and session to make a request.";
+    return;
+  }
+  summary.textContent = `${hall.name} · ${selectedDate} · ${session.label} ${session.start}–${session.end}`;
+}
+
+async function submitBookingRequest(event) {
+  event.preventDefault();
+  const title = $("#requestTitle").value.trim();
+  const count = Number($("#attendeeCount").value);
+  const session = sessionOptions.find(item => item.key === selectedSession);
+  if (!title) {
+    message($("#bookingRequestMessage"), "Enter an event title.");
+    $("#requestTitle").focus();
+    return;
+  }
+  if (!Number.isInteger(count) || count < 1) {
+    message($("#bookingRequestMessage"), "Enter a valid student count.");
+    $("#attendeeCount").focus();
+    return;
+  }
+  const button = $("#submitBookingRequest");
+  button.disabled = true;
+  button.textContent = "Submitting request…";
+  try {
+    const booking = await api.createBooking({
+      hall_id: selectedHallId,
+      title,
+      purpose: $("#requestPurpose").value.trim(),
+      attendees: count,
+      date: selectedDate,
+      start_time: session.start,
+      end_time: session.end
+    });
+    message($("#bookingRequestMessage"), `Request submitted for HOD review (${booking.status}).`, true);
+    $("#requestTitle").value = "";
+    $("#requestPurpose").value = "";
+    await refreshNotifications();
+    await refreshLayout();
+  } catch (error) {
+    message($("#bookingRequestMessage"), error.message);
+  } finally {
+    button.disabled = false;
+    button.textContent = "Submit request for HOD review";
+  }
+}
+
+function renderDates() {
+  const today = localDate(new Date());
+  $("#previousDates").disabled = dateStripStart <= today;
+  $("#dateStrip").innerHTML = Array.from({length:14}, (_, index) => {
+    const value = addDays(dateStripStart, index);
+    const date = parseLocalDate(value);
+    return `<button class="date-item ${value === selectedDate ? "selected" : ""}" data-date="${value}" aria-pressed="${value === selectedDate}">
+      <span class="day">${date.toLocaleDateString(undefined,{weekday:"short"})}</span>
+      <span class="number">${date.getDate()}</span>
+      <span class="month">${date.toLocaleDateString(undefined,{month:"short"})}</span>
+    </button>`;
+  }).join("");
+  $("#dateStrip").querySelectorAll("button").forEach(button => {
+    button.onclick = async () => {
+      selectedDate = button.dataset.date;
+      const current = new Date();
+      if (selectedDate === today) {
+        const minute = current.getHours() * 60 + current.getMinutes();
+        const first = sessionOptions.find(item => {
+          const [h,m] = item.start.split(":").map(Number);
+          return h * 60 + m > minute;
+        });
+        if (first) selectedSession = first.key;
+        else { selectedDate = addDays(today,1); selectedSession = "morning"; }
+      }
+      await refreshBookingView();
+    };
+  });
+}
+
+function renderSessions() {
+  const today = localDate(new Date());
+  const minute = new Date().getHours() * 60 + new Date().getMinutes();
+  $("#sessionRow").innerHTML = sessionOptions.map(session => {
+    const [hour, minutes] = session.start.split(":").map(Number);
+    const disabled = selectedDate === today && hour * 60 + minutes <= minute;
+    return `<button class="session-chip ${selectedSession === session.key ? "selected" : ""}" data-session="${session.key}" ${disabled ? "disabled" : ""}>
+      ${session.label} <small>${session.start}–${session.end}</small></button>`;
+  }).join("");
+  $("#sessionRow").querySelectorAll("[data-session]").forEach(button => {
+    button.onclick = async () => {
+      selectedSession = button.dataset.session;
+      renderSessions();
+      updateRequestSlotSummary();
+      await refreshLayout();
+    };
+  });
+}
+
+function renderHalls() {
+  $("#hallPicker").innerHTML = halls.map(hall => {
+    const image = hallImages[hall.name];
+    return `<button class="hall-option ${hall.id === selectedHallId ? "selected" : ""}" data-hall="${hall.id}" aria-pressed="${hall.id === selectedHallId}">
+      <span class="hall-card-image">${image ? `<img src="${image}" alt="${esc(hall.name)} seating" loading="lazy">` : ""}</span>
+      <span class="hall-card-body"><strong>${esc(hall.name)}</strong><small>${hall.capacity} seats · ${esc(hall.floor || "Campus")}</small></span></button>`;
+  }).join("");
+  $("#hallPicker").querySelectorAll("[data-hall]").forEach(button => {
+    button.onclick = () => selectHall(Number(button.dataset.hall));
+  });
+  $("#hallPicker").querySelectorAll(".hall-card-image img").forEach(image => {
+    image.addEventListener("error", () => image.remove(), { once: true });
+  });
+  if (matchMedia("(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)").matches) {
+    $("#hallPicker").querySelectorAll(".hall-option").forEach(button => {
+      button.addEventListener("pointermove", event => {
+        const bounds = button.getBoundingClientRect();
+        const x = (event.clientX - bounds.left) / bounds.width - 0.5;
+        const y = (event.clientY - bounds.top) / bounds.height - 0.5;
+        button.style.setProperty("--tilt-x", `${(-y * 8).toFixed(2)}deg`);
+        button.style.setProperty("--tilt-y", `${(x * 8).toFixed(2)}deg`);
+      });
+      button.addEventListener("pointerleave", () => {
+        button.style.removeProperty("--tilt-x");
+        button.style.removeProperty("--tilt-y");
+      });
+    });
+  }
+}
+
+async function selectHall(hallId) {
+  selectedHallId = hallId;
+  renderHalls();
+  updateRecommendation();
+  updateRequestSlotSummary();
+  await refreshLayout();
+}
+
+function updateRecommendation() {
+  const count = Number($("#attendeeCount").value);
+  const target = $("#hallRecommendation");
+  if (!Number.isInteger(count) || count < 1) {
+    target.textContent = "Enter a student count of at least 1.";
+    return;
+  }
+  const recommended = halls
+    .filter(hall => hall.capacity >= count)
+    .sort((a, b) => a.capacity - b.capacity || a.id - b.id)[0];
+  const largest = halls
+    .slice()
+    .sort((a, b) => b.capacity - a.capacity || a.id - b.id)[0];
+  const hall = recommended || largest;
+  if (!hall) {
+    target.textContent = "No active halls are available.";
+    return;
+  }
+  target.innerHTML = recommended
+    ? `Best fit for ${count} students:<strong>${esc(hall.name)}</strong><small>${hall.capacity - count} spare seats · ${hall.capacity} total</small>`
+    : `No single hall fits ${count} students.<strong>Largest option: ${esc(hall.name)}</strong><small>${hall.capacity} total seats</small>`;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "secondary";
+  button.textContent = hall.id === selectedHallId ? "Currently previewing" : "Preview this hall";
+  button.disabled = hall.id === selectedHallId;
+  button.onclick = () => selectHall(hall.id);
+  target.appendChild(button);
+}
+
+async function refreshLayout(silent = false) {
+  if (!selectedHallId) return;
+  if (!silent) $("#seatMap").innerHTML = `<div class="skeleton" style="height:150px"></div>`;
+  try {
+    layout = await api.getSeatLayout(selectedHallId, selectedDate, selectedSession);
+    renderLayout();
+  } catch (error) {
+    layout = null;
+    $("#seatMap").innerHTML = `<div class="empty">${esc(error.message)}<br><button class="secondary" id="retryLayout">Retry</button></div>`;
+    $("#retryLayout").onclick = () => refreshLayout();
+    if (error.code === "slot_unavailable" || error.code === "slot_blocked") {
+      $("#availabilityLabel").textContent = "Unavailable";
+    }
+  }
+}
+
+function seatLabel(seat) { return `${seat.row}${seat.position}`; }
+function theaterRowLabel(index) {
+  let label = "";
+  while (index >= 0) {
+    label = String.fromCharCode(65 + index % 26) + label;
+    index = Math.floor(index / 26) - 1;
+  }
+  return label;
+}
+
+function renderLayout() {
+  const hall = layout.hall;
+  $("#hallName").textContent = hall.name;
+  const heroImage = $("#hallHeroImage");
+  const imagePath = hallImages[hall.name];
+  heroImage.alt = `${hall.name} seating area`;
+  heroImage.hidden = !imagePath;
+  heroImage.onerror = () => { heroImage.hidden = true; };
+  if (imagePath) heroImage.src = imagePath;
+  else heroImage.removeAttribute("src");
+  $("#capacityLabel").textContent = `${hall.capacity} seats`;
+  $("#locationLabel").textContent = `${hall.building || hall.block_name}${hall.floor ? ` · ${hall.floor}` : ""}`;
+  $("#hallDetails").innerHTML = `<small>Session</small><strong>${esc(layout.session.label)} · ${layout.session.start_time}–${layout.session.end_time}</strong>`;
+  $("#availabilityLabel").textContent = layout.available_count
+    ? `${layout.available_count} seats available` : "Fully booked";
+  $("#availabilityCount").textContent = `${layout.available_count} seats`;
+  const columns = Math.min(25, Math.max(14, Math.ceil(hall.capacity / 10)));
+  const rows = Array.from(
+    { length: Math.ceil(layout.seats.length / columns) },
+    (_, index) => layout.seats.slice(index * columns, (index + 1) * columns)
+  );
+  $("#seatMap").style.setProperty("--seat-columns", columns);
+  $("#seatMap").setAttribute(
+    "aria-label",
+    `${hall.capacity} seat preview, ${layout.available_count} available, ${hall.capacity - layout.available_count} occupied`
+  );
+  $("#seatMap").innerHTML = rows.map((seats, index) =>
+    `<div class="seat-row"><span class="row-label">${theaterRowLabel(index)}</span><div class="row-seats">${
+      seats.map(seat => `<span class="seat-visual ${esc(seat.status)}" aria-hidden="true" title="${esc(seatLabel(seat))}"></span>`).join("")
+    }</div><span class="row-label">${theaterRowLabel(index)}</span></div>`
+  ).join("");
+}
+
+async function switchPage(page) {
+  activePage = page;
+  document.querySelectorAll(".nav button[data-page]").forEach(button => {
+    button.classList.toggle("active", button.dataset.page === page);
+  });
+  if (page === "book") {
+    $("#pageContent").innerHTML = renderBookingPage();
+    bindNavigation();
+    await refreshBookingView();
+  } else if (page === "mine") await renderMyBookings();
+  else if (page === "requests") await renderMyRequests();
+  else if (page === "hod") await renderHodRecommendations();
+  else if (page === "admin-pending") await renderCampusApprovals();
+  else if (page === "admin-all") await renderAllBookings();
+  else await renderProfile();
+}
+
+function statusBadge(status) {
+  const classes = {
+    PENDING_HOD: "pending",
+    PENDING_ADMIN: "pending",
+    APPROVED: "approved",
+    REJECTED_BY_HOD: "rejected",
+    REJECTED_BY_ADMIN: "rejected",
+    CANCELLED: "cancelled"
+  };
+  return `<span class="status-badge ${classes[status] || "cancelled"}">${esc(status.replace(/_/g, " "))}</span>`;
+}
+
+function requestProgress(status) {
+  const steps = ["Submitted", "HOD", "Admin", "Approved"];
+  const doneCount = {
+    PENDING_HOD: 1,
+    PENDING_ADMIN: 2,
+    APPROVED: 4,
+    REJECTED_BY_HOD: 1,
+    REJECTED_BY_ADMIN: 2,
+    CANCELLED: 0
+  }[status] || 0;
+  const rejectedAt = status === "REJECTED_BY_HOD" ? 1
+    : status === "REJECTED_BY_ADMIN" ? 2 : -1;
+  return `<ol class="request-progress ${status === "CANCELLED" ? "is-cancelled" : ""}" aria-label="Request progress">
+    ${steps.map((step, index) => {
+      const state = index < doneCount ? "done"
+        : index === rejectedAt ? "rejected"
+          : index === doneCount && status !== "APPROVED" && status !== "CANCELLED" ? "current" : "";
+      return `<li class="${state}"><span>${index + 1}</span><small>${step}</small></li>`;
+    }).join("")}
+  </ol>`;
+}
+
+function requestCard(booking, actions = "") {
+  return `<article class="request-card">
+    <div class="request-card-heading">
+      <div><h3>${esc(booking.title)}</h3><p>${esc(booking.hall.name)} · ${esc(booking.date)} · ${esc(booking.start_time)}–${esc(booking.end_time)}</p>
+        <small>${esc(booking.requested_by ? booking.requested_by.name : "")}${booking.attendees ? ` · ${booking.attendees} attendees` : ""}</small></div>
+      ${statusBadge(booking.status)}
+    </div>
+    ${requestProgress(booking.status)}
+    ${booking.admin_remark ? `<p class="request-remark"><strong>Review note:</strong> ${esc(booking.admin_remark)}</p>` : ""}
+    ${actions}
+  </article>`;
+}
+
+async function renderMyRequests() {
+  $("#pageContent").innerHTML = `<section class="panel view-panel"><h2>My requests</h2>
+    <p>Track HOD recommendations and Campus Admin decisions.</p>
+    <div id="requestList"><div class="skeleton" style="height:90px"></div></div></section>`;
+  const target = $("#requestList");
+  try {
+    const rows = await api.getBookings({ mine: "1", per_page: 50 });
+    if (!rows.length) {
+      target.innerHTML = `<div class="empty">You haven’t submitted any hall requests yet.</div>`;
+      return;
+    }
+    target.innerHTML = rows.map(booking => {
+      const canCancel = ["PENDING_HOD", "PENDING_ADMIN", "APPROVED"].includes(booking.status);
+      const action = canCancel
+        ? `<div class="request-actions"><button class="secondary" data-cancel-request="${booking.id}">Cancel request</button></div>`
+        : "";
+      return requestCard(booking, action);
+    }).join("");
+    target.querySelectorAll("[data-cancel-request]").forEach(button => {
+      button.onclick = async () => {
+        if (!confirm("Cancel this hall booking request?")) return;
+        button.disabled = true;
+        try {
+          await api.cancelBooking(Number(button.dataset.cancelRequest), "Cancelled by requester");
+          await renderMyRequests();
+          await refreshNotifications();
+        } catch (error) {
+          const errorTarget = $("#requestList");
+          errorTarget.insertAdjacentHTML("afterbegin", `<div class="message">${esc(error.message)}</div>`);
+          button.disabled = false;
+        }
+      };
+    });
+  } catch (error) {
+    target.innerHTML = `<div class="message">${esc(error.message)}</div>`;
+  }
+}
+
+function promptForReason(title) {
+  const reason = prompt(title);
+  if (reason === null) return null;
+  if (!reason.trim()) {
+    alert("A reason is required.");
+    return null;
+  }
+  return reason.trim();
+}
+
+async function renderHodRecommendations() {
+  $("#pageContent").innerHTML = `<section class="panel view-panel"><h2>Pending recommendations</h2>
+    <p>Requests from your department awaiting HOD review.</p>
+    <div id="pageMessage"></div><div id="approvalList"><div class="skeleton" style="height:90px"></div></div></section>`;
+  const target = $("#approvalList");
+  try {
+    const rows = await api.getHodPendingBookings({ per_page: 50 });
+    if (!rows.length) {
+      target.innerHTML = `<div class="empty">No requests are waiting for your recommendation.</div>`;
+      return;
+    }
+    target.innerHTML = rows.map(booking => requestCard(booking,
+      `<div class="request-actions">
+        <button class="primary" data-recommend="${booking.id}">Recommend to Campus Admin</button>
+        <button class="secondary" data-reject-hod="${booking.id}">Reject</button>
+      </div>`)).join("");
+    target.querySelectorAll("[data-recommend]").forEach(button => {
+      button.onclick = async () => {
+        if (!confirm("Recommend this request to Campus Admin?")) return;
+        button.disabled = true;
+        try {
+          await api.hodReview(Number(button.dataset.recommend), "recommend");
+          await renderHodRecommendations();
+          await refreshNotifications();
+        } catch (error) {
+          message($("#pageMessage"), error.message);
+          button.disabled = false;
+        }
+      };
+    });
+    target.querySelectorAll("[data-reject-hod]").forEach(button => {
+      button.onclick = async () => {
+        const reason = promptForReason("Reason for rejecting this request:");
+        if (!reason) return;
+        button.disabled = true;
+        try {
+          await api.hodReview(Number(button.dataset.rejectHod), "reject", reason);
+          await renderHodRecommendations();
+          await refreshNotifications();
+        } catch (error) {
+          message($("#pageMessage"), error.message);
+          button.disabled = false;
+        }
+      };
+    });
+  } catch (error) {
+    target.innerHTML = `<div class="message">${esc(error.message)}</div>`;
+  }
+}
+
+async function renderCampusApprovals() {
+  $("#pageContent").innerHTML = `<section class="panel view-panel"><h2>Pending approvals</h2>
+    <p>HOD-recommended requests awaiting your decision.</p>
+    <div id="pageMessage"></div><div id="approvalList"><div class="skeleton" style="height:90px"></div></div></section>`;
+  const target = $("#approvalList");
+  try {
+    const rows = await api.getCampusAdminPendingBookings({ per_page: 50 });
+    if (!rows.length) {
+      target.innerHTML = `<div class="empty">No requests are waiting for Campus Admin approval.</div>`;
+      return;
+    }
+    target.innerHTML = rows.map(booking => requestCard(booking,
+      `<div class="request-actions">
+        <button class="primary" data-approve-admin="${booking.id}">Approve</button>
+        <button class="secondary" data-reject-admin="${booking.id}">Reject</button>
+      </div>`)).join("");
+    target.querySelectorAll("[data-approve-admin]").forEach(button => {
+      button.onclick = async () => {
+        if (!confirm("Approve this hall booking?")) return;
+        button.disabled = true;
+        try {
+          await api.approveBooking(Number(button.dataset.approveAdmin));
+          await renderCampusApprovals();
+          await refreshNotifications();
+        } catch (error) {
+          message($("#pageMessage"), error.message);
+          button.disabled = false;
+        }
+      };
+    });
+    target.querySelectorAll("[data-reject-admin]").forEach(button => {
+      button.onclick = async () => {
+        const reason = promptForReason("Reason for rejecting this request:");
+        if (!reason) return;
+        button.disabled = true;
+        try {
+          await api.rejectBooking(Number(button.dataset.rejectAdmin), reason);
+          await renderCampusApprovals();
+          await refreshNotifications();
+        } catch (error) {
+          message($("#pageMessage"), error.message);
+          button.disabled = false;
+        }
+      };
+    });
+  } catch (error) {
+    target.innerHTML = `<div class="message">${esc(error.message)}</div>`;
+  }
+}
+
+async function renderAllBookings() {
+  const hallOptions = allHalls.map(hall =>
+    `<option value="${hall.id}">${esc(hall.name)}</option>`
+  ).join("");
+  $("#pageContent").innerHTML = `<section class="panel view-panel"><h2>All bookings</h2>
+    <form class="booking-filters" id="bookingFilters">
+      <label>Status<select id="filterStatus">
+        <option value="">All statuses</option>
+        <option value="PENDING_HOD">Pending HOD</option>
+        <option value="PENDING_ADMIN">Pending Admin</option>
+        <option value="APPROVED">Approved</option>
+        <option value="REJECTED_BY_HOD">Rejected by HOD</option>
+        <option value="REJECTED_BY_ADMIN">Rejected by Admin</option>
+        <option value="CANCELLED">Cancelled</option>
+      </select></label>
+      <label>Hall<select id="filterHall"><option value="">All halls</option>${hallOptions}</select></label>
+      <label>Date<input id="filterDate" type="date"></label>
+      <button class="primary" type="submit">Apply filters</button>
+    </form>
+    <div id="pageMessage"></div><div id="allBookingList"><div class="skeleton" style="height:90px"></div></div></section>`;
+  const loadBookings = async () => {
+    const params = { per_page: 50 };
+    if ($("#filterStatus").value) params.status = $("#filterStatus").value;
+    if ($("#filterHall").value) params.hall_id = $("#filterHall").value;
+    if ($("#filterDate").value) params.date = $("#filterDate").value;
+    $("#allBookingList").innerHTML = `<div class="skeleton" style="height:90px"></div>`;
+    try {
+      const rows = await api.getBookings(params);
+      $("#allBookingList").innerHTML = rows.length
+        ? rows.map(booking => requestCard(booking)).join("")
+        : `<div class="empty">No bookings match these filters.</div>`;
+    } catch (error) {
+      $("#allBookingList").innerHTML = `<div class="message">${esc(error.message)}</div>`;
+    }
+  };
+  $("#bookingFilters").onsubmit = event => {
+    event.preventDefault();
+    loadBookings();
+  };
+  await loadBookings();
+}
+
+async function renderMyBookings() {
+  $("#pageContent").innerHTML = `<section class="panel view-panel"><h2>My seat bookings</h2><div id="reservations"><div class="skeleton"></div></div></section>`;
+  const rows = await api.getSeatReservations();
+  if (!rows.length) { $("#reservations").innerHTML = `<div class="empty">No seat bookings on this account.</div>`; return; }
+  $("#reservations").innerHTML = rows.map(item => `<article class="reservation">
+    <div><strong>${esc(item.hall_name)}</strong><small>${esc(item.date)} · ${esc(item.session.key)} · Seats ${item.seats.join(", ")}</small></div>
+    <button class="secondary" data-cancel="${item.id}">Cancel</button></article>`).join("");
+  $("#reservations").querySelectorAll("[data-cancel]").forEach(button => {
+    button.onclick = async () => {
+      if (!confirm("Cancel this seat reservation?")) return;
+      try { await api.cancelSeatReservation(Number(button.dataset.cancel)); await renderMyBookings(); }
+      catch (error) { $("#reservations").insertAdjacentHTML("afterbegin", `<div class="message">${esc(error.message)}</div>`); }
+    };
+  });
+}
+
+async function renderProfile() {
+  $("#pageContent").innerHTML = `<section class="panel view-panel"><h2>Student profile</h2>
+    <p><b>${esc(user.name)}</b></p><p>${esc(user.email)}</p><p>${esc(user.department || "Department not set")}</p>
+    <h2>Notification preferences</h2><div id="preferences">Loading…</div>
+    <h2>Change password</h2><label>Current password <input type="password" id="currentPassword"></label>
+    <label>New password <input type="password" id="newProfilePassword" minlength="8"></label>
+    <button class="primary" style="max-width:280px" id="changePassword">Update password</button><div id="profileMessage"></div></section>`;
+  const preferences = await api.getNotificationPreferences();
+  $("#preferences").innerHTML = ["in_app","email"].map(key =>
+    `<label style="display:inline-flex;gap:8px;align-items:center;margin:0 20px 12px 0">
+      <input type="checkbox" data-pref="${key}" ${preferences[key] ? "checked" : ""}> ${key === "in_app" ? "In-app" : "Email"}</label>`
+  ).join("");
+  $("#preferences").querySelectorAll("[data-pref]").forEach(input => {
+    input.onchange = async () => {
+      try { await api.updateNotificationPreferences({ [input.dataset.pref]: input.checked }); }
+      catch (error) { message($("#profileMessage"), error.message); }
+    };
+  });
+  $("#changePassword").onclick = async () => {
+    try {
+      await api.changePassword($("#currentPassword").value, $("#newProfilePassword").value);
+      message($("#profileMessage"), "Password updated.", true);
+    } catch (error) { message($("#profileMessage"), error.message); }
+  };
+}
+
+async function boot() {
+  if (resetToken) {
+    $("#authTitle").textContent = "Reset your password";
+    $("#authDescription").textContent = "Choose a new password to continue.";
+    $("#loginFields").classList.add("hidden");
+    $("#resetFields").classList.remove("hidden");
+    return;
+  }
+  try { user = await api.me(); await startPortal(); }
+  catch (_) { showSignIn(); }
+}
+boot();
+</script>
+</body>
+</html>

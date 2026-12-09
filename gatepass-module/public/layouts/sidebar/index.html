@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en" data-gp-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gate Pass &middot; Sidebar layout</title>
+<link rel="stylesheet" href="style.css">
+<script src="../../js/gp-loader.js"></script>
+</head>
+<body>
+
+<!-- SIGNED OUT -->
+<main class="login" data-gp-auth="out">
+  <section class="hero">
+    <h1>Walk out.<br>Walk back in.<br><em>Verified.</em></h1>
+    <p>QR gate passes, live campus geo-fencing, instant approvals.</p>
+  </section>
+  <section class="panel"><gp-login title="Welcome back" hint="Demo: arun@college.edu / Password@123"></gp-login></section>
+</main>
+
+<!-- SIGNED IN -->
+<div class="shell" data-gp-auth="in">
+  <aside class="side" id="side">
+    <div class="brand">GATE<b>PASS</b></div>
+    <nav>
+      <p data-gp-role="student">Student</p>
+      <a href="#dashboard"  data-gp-nav="dashboard"  data-gp-role="student">&#9632; Home</a>
+      <a href="#my-passes"  data-gp-nav="my-passes"  data-gp-role="student">&#9632; My passes</a>
+      <a href="#history"    data-gp-nav="history"    data-gp-role="student">&#9632; History</a>
+
+      <p data-gp-role="staff admin">Approvals</p>
+      <a href="#overview"   data-gp-nav="overview"   data-gp-role="staff admin">&#9632; Overview</a>
+      <a href="#queue"      data-gp-nav="queue"      data-gp-role="staff admin">&#9632; Pending requests</a>
+      <a href="#all-passes" data-gp-nav="all-passes" data-gp-role="staff admin security">&#9632; All passes</a>
+
+      <p data-gp-role="security admin">Gate</p>
+      <a href="#gate"       data-gp-nav="gate"       data-gp-role="security admin">&#9632; Scanner</a>
+      <a href="#board"      data-gp-nav="board"      data-gp-role="security staff admin">&#9632; Who&rsquo;s outside</a>
+      <a href="#log"        data-gp-nav="log"        data-gp-role="security staff admin">&#9632; Movement log</a>
+
+      <p data-gp-role="admin">Admin</p>
+      <a href="#geofence"   data-gp-nav="geofence"   data-gp-role="admin">&#9632; Geo-fence</a>
+      <a href="#users"      data-gp-nav="users"      data-gp-role="admin">&#9632; Users</a>
+      <a href="#settings"   data-gp-nav="settings"   data-gp-role="admin">&#9632; Rules</a>
+    </nav>
+    <div class="me"><gp-account></gp-account></div>
+  </aside>
+
+  <div class="main">
+    <header class="bar">
+      <button class="burger" onclick="document.getElementById('side').classList.toggle('open')" aria-label="Menu">&#9776;</button>
+      <span class="who">Signed in as <b data-gp-bind="name"></b> <small data-gp-bind="role"></small></span>
+      <gp-notifications></gp-notifications>
+    </header>
+
+    <div class="content" onclick="document.getElementById('side').classList.remove('open')">
+      <section data-gp-view="dashboard" data-gp-role="student" data-gp-default="student">
+        <gp-stats></gp-stats>
+        <div class="two"><div class="col"><gp-pass-qr quiet></gp-pass-qr><gp-request-form></gp-request-form></div><gp-geo-status></gp-geo-status></div>
+      </section>
+      <section data-gp-view="my-passes" data-gp-role="student"><gp-my-passes></gp-my-passes></section>
+      <section data-gp-view="history" data-gp-role="student"><gp-movement-log title="My exits &amp; returns"></gp-movement-log></section>
+
+      <section data-gp-view="overview" data-gp-role="staff admin" data-gp-default="staff admin">
+        <gp-stats></gp-stats>
+        <div class="two"><gp-approval-queue></gp-approval-queue><gp-live-board show-map></gp-live-board></div>
+      </section>
+      <section data-gp-view="queue" data-gp-role="staff admin"><gp-approval-queue></gp-approval-queue></section>
+      <section data-gp-view="all-passes" data-gp-role="staff admin security"><gp-pass-list></gp-pass-list></section>
+
+      <section data-gp-view="gate" data-gp-role="security admin" data-gp-default="security">
+        <div class="two"><gp-gate-scanner></gp-gate-scanner><gp-live-board></gp-live-board></div>
+      </section>
+      <section data-gp-view="board" data-gp-role="security staff admin"><gp-live-board show-map></gp-live-board></section>
+      <section data-gp-view="log" data-gp-role="security staff admin"><gp-movement-log></gp-movement-log></section>
+
+      <section data-gp-view="geofence" data-gp-role="admin"><gp-geofence-admin></gp-geofence-admin></section>
+      <section data-gp-view="users" data-gp-role="admin"><gp-users-admin></gp-users-admin></section>
+      <section data-gp-view="settings" data-gp-role="admin"><gp-settings-admin></gp-settings-admin></section>
+    </div>
+  </div>
+</div>
+</body>
+</html>

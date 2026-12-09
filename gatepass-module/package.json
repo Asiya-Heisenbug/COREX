@@ -1,0 +1,22 @@
+{
+  "name": "gatepass-geofence-module",
+  "version": "1.0.0",
+  "description": "Gate Pass Management with Geo-Fencing: digital gate pass requests, staff approval, QR gate verification, GPS campus geo-fencing, exit/return tracking and notifications. Layout-agnostic: drop into any front-end.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "seed": "node scripts/seed.js",
+    "test": "node --test tests/e2e.test.js"
+  },
+  "engines": { "node": ">=18" },
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.19.2",
+    "qrcode": "^1.5.4",
+    "jsqr": "^1.4.0"
+  },
+  "optionalDependencies": {
+    "better-sqlite3": "^11.5.0"
+  }
+}

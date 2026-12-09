@@ -1,0 +1,48 @@
+/* "Classic" layout: top navigation bar. Only layout concerns live here;
+   the widgets bring their own look (override via the --gp-* variables). */
+:root {
+  --gp-primary: #1d4ed8;
+  --gp-radius: 12px;
+  --gp-font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { font-family: var(--gp-font); background: #f1f5f9; color: #0f172a; min-height: 100vh; }
+
+/* login */
+.login-page { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px;
+  background: radial-gradient(1200px 500px at 50% -10%, #dbeafe, transparent), #f1f5f9; }
+.login-card { width: 100%; max-width: 400px; text-align: center; }
+.login-card .logo { font-size: 44px; }
+.login-card h1 { margin: 6px 0 4px; font-size: 26px; }
+.login-card .sub { color: #64748b; margin: 0 0 18px; }
+.login-card gp-login { text-align: left; }
+
+/* top bar */
+.topbar { position: sticky; top: 0; z-index: 50; display: flex; align-items: center; gap: 18px; padding: 10px 20px;
+  background: #0f172a; color: #e2e8f0; flex-wrap: wrap; }
+.brand { color: #fff; font-weight: 800; font-size: 17px; text-decoration: none; display: flex; gap: 8px; align-items: center; }
+.menu { display: flex; gap: 2px; flex: 1; flex-wrap: wrap; }
+.menu a { color: #cbd5e1; text-decoration: none; padding: 7px 12px; border-radius: 8px; font-size: 14px; font-weight: 550; }
+.menu a:hover { background: rgba(255,255,255,.08); color: #fff; }
+.menu a.gp-active { background: var(--gp-primary); color: #fff; }
+.right { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+.topbar gp-account { --gp-text: #fff; --gp-muted: #94a3b8; --gp-border: #334155; --gp-surface-2: #1e293b; }
+.topbar .gp-bell { color: #fff; border-color: #334155; }
+.topbar .gp-pop { color: #0f172a; text-align: left; }
+
+/* page */
+.page { max-width: 1180px; margin: 0 auto; padding: 22px 20px 60px; }
+.page h2 { margin: 0 0 14px; font-size: 22px; }
+.page h3 { margin: 18px 0 10px; font-size: 16px; }
+.page section > * + * { margin-top: 16px; }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 18px; align-items: start; }
+.stack > * + * { margin-top: 16px; }
+
+@media (max-width: 700px) {
+  .topbar { padding: 8px 12px; gap: 8px; }
+  .menu { order: 3; flex-basis: 100%; overflow-x: auto; flex-wrap: nowrap; padding-bottom: 4px; }
+  .menu a { white-space: nowrap; }
+  .page { padding: 16px 12px 60px; }
+  .cols { grid-template-columns: 1fr; }
+}

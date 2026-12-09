@@ -1,0 +1,83 @@
+<!doctype html>
+<!--
+  ==========================================================================
+  BLANK LAYOUT - copy this whole folder to start a new layout:
+
+      cp -r public/layouts/_blank public/layouts/my-layout
+      LAYOUT=my-layout npm start        (or open /layouts/my-layout/index.html)
+
+  Rules of the game (full guide: docs/LAYOUTS.md):
+    1. Keep the <script src=".../gp-loader.js"> line. That's the whole integration.
+    2. Put your own HTML/CSS around it - any structure, any framework styles.
+    3. Drop widgets (<gp-...>) wherever you want them.
+    4. Use data-gp-role / data-gp-auth / data-gp-view / data-gp-nav to show things per role.
+    5. Restyle widgets with CSS variables (--gp-primary, --gp-radius, --gp-font ...).
+  ==========================================================================
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My Gate Pass Layout</title>
+
+  <!-- YOUR styles -->
+  <style>
+    :root { --gp-primary: #7c3aed; --gp-radius: 8px; }   /* <- re-theme every widget from here */
+    body { font-family: system-ui, sans-serif; margin: 0; background: #faf5ff; }
+    header { background: #4c1d95; color: #fff; padding: 12px 20px; display: flex; gap: 16px; align-items: center; }
+    header nav a { color: #ddd6fe; margin-right: 12px; text-decoration: none; }
+    header nav a.gp-active { color: #fff; font-weight: 700; }
+    main { max-width: 960px; margin: 20px auto; padding: 0 16px; }
+  </style>
+
+  <!-- THE Gate Pass integration (adjust the path if you move this file) -->
+  <script src="../../js/gp-loader.js"></script>
+</head>
+<body>
+
+  <!-- Shown only when NOT signed in -->
+  <main data-gp-auth="out">
+    <gp-login></gp-login>
+  </main>
+
+  <!-- Shown only when signed in -->
+  <div data-gp-auth="in">
+    <header>
+      <strong>My College</strong>
+      <nav>
+        <a href="#home"  data-gp-nav="home">Home</a>
+        <a href="#queue" data-gp-nav="queue" data-gp-role="staff admin">Approvals</a>
+        <a href="#gate"  data-gp-nav="gate"  data-gp-role="security admin">Gate</a>
+      </nav>
+      <span style="margin-left:auto"></span>
+      <gp-notifications></gp-notifications>
+      <gp-account></gp-account>
+    </header>
+
+    <main>
+      <!-- Each data-gp-view is a "page". data-gp-default says who lands here first. -->
+      <section data-gp-view="home" data-gp-default="student staff admin security">
+        <h2>Welcome, <span data-gp-bind="name"></span></h2>
+        <gp-stats></gp-stats>
+
+        <div data-gp-role="student">
+          <gp-pass-qr quiet></gp-pass-qr>
+          <gp-request-form></gp-request-form>
+          <gp-my-passes limit="5"></gp-my-passes>
+          <gp-geo-status></gp-geo-status>
+        </div>
+      </section>
+
+      <section data-gp-view="queue" data-gp-role="staff admin">
+        <gp-approval-queue></gp-approval-queue>
+      </section>
+
+      <section data-gp-view="gate" data-gp-role="security admin">
+        <gp-gate-scanner></gp-gate-scanner>
+        <gp-live-board></gp-live-board>
+      </section>
+    </main>
+  </div>
+
+</body>
+</html>
