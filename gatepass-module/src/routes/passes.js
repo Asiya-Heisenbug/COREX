@@ -1,4 +1,5 @@
 'use strict';
+
 const express = require('express');
 const QRCode = require('qrcode');
 const { wrap, auth, forbidden, notFound, conflict } = require('../http');
@@ -6,62 +7,85 @@ const svc = require('../services/passes');
 
 const r = express.Router();
 
-/** POST /api/passes  (student)  { reason_type, reason, destination, from_time, to_time, lat?, lng? } */
-r.post('/', auth('student'), wrap((req, res) => {
-  res.status(201).json({ pass: svc.createPass(req.user, req.body || {}) });
+r.post('/', auth('student'), wrap(async (req, res) => {
+  res.status(201).json({ pass: await svc.createPass(req.user, req.body || {}) });
 }));
 
-/** GET /api/passes?status=pending,approved&q=&from=&to=&student_id=&limit=&offset=
- *  Students automatically only see their own passes. */
-r.get('/', auth(), wrap((req, res) => res.json(svc.listPasses(req.query, req.user))));
+r.get('/', auth(), wrap(async (req, res) => {
+  res.json(await svc.listPasses(req.query, req.user));
+}));
 
-/** GET /api/passes/queue  (staff/admin) - pending approvals, oldest first */
-r.get('/queue', auth('staff', 'admin'), wrap((req, res) => {
-  const out = svc.listPasses({ status: 'pending', limit: 200 }, req.user);
-  out.items.sort((a, b) => a.id - b.id);
+r.get('/queue', auth('faculty', 'hod', 'admin'), wrap(async (req, res) => {
+  const out = await svc.listPasses({ status: 'PENDING', limit: 200 }, req.user);
+  out.items = out.items.filter((pass) => {
+    if (req.user.role === 'admin') return pass.status.startsWith('PENDING');
+    if (req.user.role === 'faculty') {
+      return ['mentor', 'faculty'].includes(pass.approval_stage)
+        && pass.mentor_id === req.user.id;
+    }
+    return pass.approval_stage === 'hod' && pass.hod_id === req.user.id;
+  });
   res.json(out);
 }));
 
-/** GET /api/passes/mine/active - the student's current pass (pending/approved/out) or null */
-r.get('/mine/active', auth('student'), wrap((req, res) => {
-  const { items } = svc.listPasses({ status: svc.ACTIVE.join(','), limit: 1 }, req.user);
+r.get('/mine/active', auth('student'), wrap(async (req, res) => {
+  const { items } = await svc.listPasses({ status: svc.ACTIVE_PUBLIC.join(','), limit: 1 }, req.user);
   res.json({ pass: items[0] || null });
 }));
 
-function loadVisible(req) {
-  const pass = svc.getPass(Number(req.params.id));
+async function loadVisible(req) {
+  const pass = await svc.getPass(req.params.id);
   if (!pass) throw notFound('Pass not found');
   if (req.user.role === 'student' && pass.student_id !== req.user.id) throw forbidden('This is not your pass');
+  if (req.user.role === 'faculty' && !pass.approvals.some((approval) => approval.by_user_id === req.user.id) && pass.mentor_id !== req.user.id) {
+    throw forbidden('This request is not assigned to you');
+  }
+  if (req.user.role === 'hod' && !pass.approvals.some((approval) => approval.by_user_id === req.user.id) && pass.hod_id !== req.user.id) {
+    throw forbidden('This request is not assigned to you');
+  }
   return pass;
 }
 
-/** GET /api/passes/:id */
-r.get('/:id', auth(), wrap((req, res) => {
-  const pass = loadVisible(req);
-  res.json({ pass, evaluation: svc.evaluate(pass) });
+r.get('/:id', auth(), wrap(async (req, res) => {
+  const pass = await loadVisible(req);
+  const settings = await require('../services/settings').getSettings();
+  res.json({ pass, evaluation: svc.evaluate(pass, settings) });
 }));
 
-/** POST /api/passes/:id/approve | reject   { note }  (staff/admin) */
-r.post('/:id/approve', auth('staff', 'admin'), wrap((req, res) => {
-  res.json({ pass: svc.decide(Number(req.params.id), req.user, 'approve', req.body && req.body.note) });
-}));
-r.post('/:id/reject', auth('staff', 'admin'), wrap((req, res) => {
-  res.json({ pass: svc.decide(Number(req.params.id), req.user, 'reject', req.body && req.body.note) });
+r.post('/:id/approve', auth('faculty', 'hod', 'admin'), wrap(async (req, res) => {
+  res.json({ pass: await svc.decide(req.params.id, req.user, 'approve', req.body && req.body.note) });
 }));
 
-/** POST /api/passes/:id/cancel  (owner) */
-r.post('/:id/cancel', auth('student', 'admin'), wrap((req, res) => {
-  res.json({ pass: svc.cancel(Number(req.params.id), req.user) });
+r.post('/:id/reject', auth('faculty', 'hod', 'admin'), wrap(async (req, res) => {
+  res.json({ pass: await svc.decide(req.params.id, req.user, 'reject', req.body && req.body.note) });
 }));
 
-/** GET /api/passes/:id/qr  (owner) -> { token, svg, data_url, expires_at, pass } */
+r.post('/:id/cancel', auth('student', 'admin'), wrap(async (req, res) => {
+  res.json({ pass: await svc.cancel(req.params.id, req.user) });
+}));
+
 r.get('/:id/qr', auth('student', 'admin'), wrap(async (req, res) => {
-  const pass = loadVisible(req);
-  if (!['approved', 'out'].includes(pass.status)) throw conflict(`No QR code is available while the pass is ${pass.status}`);
-  const { token, expires_at } = svc.qrToken(pass);
-  const opts = { errorCorrectionLevel: 'M', margin: 1, width: 320 };
-  const [svg, data_url] = await Promise.all([QRCode.toString(token, { ...opts, type: 'svg' }), QRCode.toDataURL(token, opts)]);
-  res.json({ token, svg, data_url, expires_at, pass });
+  const pass = await loadVisible(req);
+  if (!['APPROVED', 'OUT'].includes(pass.status)) throw conflict(`No QR code is available while the pass is ${pass.status}`);
+  const codes = await svc.qrToken(pass);
+  const options = { errorCorrectionLevel: 'M', margin: 1, width: 320 };
+  const [exitSvg, returnSvg, exitDataUrl, returnDataUrl] = await Promise.all([
+    QRCode.toString(codes.exit_token, { ...options, type: 'svg' }),
+    QRCode.toString(codes.return_token, { ...options, type: 'svg' }),
+    QRCode.toDataURL(codes.exit_token, options),
+    QRCode.toDataURL(codes.return_token, options),
+  ]);
+  const activeIsReturn = pass.status === 'OUT';
+  res.json({
+    ...codes,
+    svg: activeIsReturn ? returnSvg : exitSvg,
+    data_url: activeIsReturn ? returnDataUrl : exitDataUrl,
+    exit_svg: exitSvg,
+    return_svg: returnSvg,
+    exit_data_url: exitDataUrl,
+    return_data_url: returnDataUrl,
+    pass,
+  });
 }));
 
 module.exports = r;

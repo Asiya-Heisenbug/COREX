@@ -1,6 +1,6 @@
 # Layout guide: plug the Gate Pass module into ANY design
 
-The backend (API, database, rules, QR, geo-fencing) never changes. A **layout** is just an HTML page that
+The MongoDB-backed API, rules, QR, and geofencing do not depend on a **layout**. A layout is just an HTML page that
 decides *where* things go and *how they look*. There are four levels of customisation. Use the lowest level that
 does the job.
 
@@ -78,10 +78,10 @@ Common attributes on **every** widget: `roles="staff admin"` (override who sees 
 | `<gp-request-form>` | student | `title` |
 | `<gp-my-passes>` | student | `limit`, `status` |
 | `<gp-pass-qr>` | student | `pass-id` (omit = current pass) |
-| `<gp-geo-status>` | student | `auto` (start GPS sharing automatically), `title` |
-| `<gp-approval-queue>` | staff, admin | |
+| `<gp-geo-status>` | student | `title` (explains the gate-only location policy; does not request GPS) |
+| `<gp-approval-queue>` | faculty, HOD, admin | |
 | `<gp-pass-list>` | staff, security, admin | `status`, `page-size`, `no-filters` |
-| `<gp-gate-scanner>` | security, admin | `gate="Main Gate"`, `auto-confirm`, `title` |
+| `<gp-gate-scanner>` | security, admin | `gate="Main Gate"`, `title` (requires explicit confirmation) |
 | `<gp-live-board>` | security, staff, admin | `show-map`, `title` |
 | `<gp-movement-log>` | everyone (students see own) | `page-size`, `no-filters`, `title` |
 | `<gp-geofence-admin>` | admin | |
@@ -89,7 +89,7 @@ Common attributes on **every** widget: `roles="staff admin"` (override who sees 
 | `<gp-settings-admin>` | admin | |
 
 DOM events bubble from widgets so your page can react: `gp:pass-created`, `gp:pass-decided`, `gp:pass-cancelled`,
-`gp:gate-verified`, `gp:gate-confirmed`, `gp:geo-update`, `gp:board`, `gp:stats`, `gp:login`.
+`gp:gate-verified`, `gp:gate-confirmed`, `gp:board`, `gp:stats`, `gp:login`.
 
 ---
 
@@ -156,15 +156,15 @@ GP.on('auth', user => ...);  GP.on('notification', n => ...);   // also DOM even
 // students
 const pass = await GP.passes.create({ reason_type:'Medical', destination:'City Hospital',
                                       from_time: new Date(...).toISOString(), to_time: ... });
-const { svg, data_url, token } = await GP.passes.qr(pass.id);   // render the QR anywhere
-const t = GP.geo.watch({ intervalSec: 30, onUpdate: r => r.inside });   // GPS tracking; t.stop()
+const { exit_svg, return_svg, exit_token, return_token } = await GP.passes.qr(pass.id);
+// The return token is not accepted until security records the exit.
 
 // staff
 const { items } = await GP.passes.queue();   await GP.passes.approve(id, 'ok');   await GP.passes.reject(id, 'reason');
 
 // security
 const v = await GP.gate.verify({ token: scannedText });   // or { pass_no: 'GP-...' }  -> v.evaluation.action = 'exit' | 'return'
-const r = await GP.gate.confirm({ token: scannedText, gate: 'Main Gate', lat, lng });
+const r = await GP.gate.confirm({ token: scannedText, gate: 'Main Gate', lat, lng, accuracy });
 
 // everyone
 GP.passes.list({status:'out'})  GP.movements.list({type:'exit'})  GP.stats()  GP.gate.board()  GP.notifications.list()
@@ -198,4 +198,4 @@ GP.ui.define('gp-my-thing', class extends GP.ui.GPElement {
 3. Wrap role-specific parts with `data-gp-role`; give each "page" a `data-gp-view` and each menu link a `data-gp-nav`.
 4. Set `--gp-primary`, `--gp-radius`, `--gp-font` to match.
 5. Need a different card look? Add `<template data-gp-item>`. Need something unique? Use `GP.*`.
-6. Test as all four roles (demo accounts in README) and on a phone.
+6. Test the roles configured in Campus Operations and on a phone over HTTPS.

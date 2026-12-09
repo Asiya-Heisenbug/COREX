@@ -1,49 +1,84 @@
 'use strict';
+
 const express = require('express');
-const { db } = require('../db');
-const { wrap, auth, str } = require('../http');
+const { getDb } = require('../mongo');
+const { getSettings } = require('../services/settings');
+const { wrap, auth, str, bad } = require('../http');
 const svc = require('../services/passes');
 
 const r = express.Router();
 
-/**
- * POST /api/gate/verify  { token | pass_no }
- * Read-only preview for the guard: who is this, is the pass valid, what will happen (exit or return)?
- */
-r.post('/verify', auth('security', 'admin'), wrap((req, res) => {
-  const { pass, method } = svc.resolvePass({ token: req.body.token, pass_no: req.body.pass_no });
-  res.json({ pass, method, evaluation: svc.evaluate(pass) });
+r.post('/verify', auth('security', 'admin'), wrap(async (req, res) => {
+  const { pass, method, tokenType } = await svc.resolvePass({
+    token: req.body && req.body.token,
+    pass_no: req.body && req.body.pass_no,
+  });
+  const evaluation = svc.evaluate(pass, await getSettings(), Date.now(), tokenType);
+  res.json({ pass, method, token_type: tokenType, evaluation });
 }));
 
-/**
- * POST /api/gate/confirm  { token | pass_no, lat?, lng?, gate?, note? }
- * Records the exit or return (decided automatically from the pass state).
- * /scan is kept as an alias.
- */
-const confirm = wrap((req, res) => {
-  const b = req.body || {};
-  const out = svc.confirmMovement({ token: b.token, pass_no: b.pass_no }, req.user, {
-    lat: b.lat, lng: b.lng, gate: str(b.gate, { max: 60 }), note: str(b.note, { max: 300 }),
+const confirm = wrap(async (req, res) => {
+  const body = req.body || {};
+  const overrideRequested = body.override_geofence === true;
+  if (overrideRequested && !String(body.note || '').trim()) {
+    throw bad('A reason is required when overriding the geofence check');
+  }
+  const out = await svc.confirmMovement({
+    token: body.token,
+    pass_no: body.pass_no,
+  }, req.user, {
+    lat: body.lat,
+    lng: body.lng,
+    accuracy: body.accuracy,
+    gate: str(body.gate, { max: 60 }),
+    note: str(body.note, { max: 300 }),
+    override: overrideRequested ? { note: String(body.note).trim() } : null,
   });
   res.json(out);
 });
+
 r.post('/confirm', auth('security', 'admin'), confirm);
 r.post('/scan', auth('security', 'admin'), confirm);
 
-/** GET /api/gate/board - everyone currently outside, with overdue flags and last GPS state */
-r.get('/board', auth('security', 'staff', 'admin'), wrap((req, res) => {
-  const items = svc.liveBoard();
-  res.json({ items, overdue: items.filter((i) => i.overdue).length, now: new Date().toISOString() });
+r.get('/board', auth('security', 'admin'), wrap(async (req, res) => {
+  const items = await svc.liveBoard();
+  res.json({ items, overdue: items.filter((item) => item.overdue).length, now: new Date().toISOString() });
 }));
 
-/** GET /api/gate/recent - the guard's last 20 scans */
-r.get('/recent', auth('security', 'admin'), wrap((req, res) => {
-  const rows = db.all(
-    `SELECT m.*, u.name AS student_name, u.reg_no, p.pass_no FROM movements m
-     JOIN users u ON u.id = m.student_id JOIN passes p ON p.id = m.pass_id
-     WHERE m.guard_id = ? ORDER BY m.id DESC LIMIT 20`, req.user.id
-  );
-  res.json({ items: rows.map((m) => ({ ...m, is_late: !!m.is_late })) });
+r.get('/recent', auth('security', 'admin'), wrap(async (req, res) => {
+  const rows = await getDb().collection('gate_passes').aggregate([
+    { $unwind: '$movements' },
+    { $match: { 'movements.scannedBy': req.user._id } },
+    { $sort: { 'movements.at': -1 } },
+    { $limit: 20 },
+    { $lookup: { from: 'users', localField: 'studentId', foreignField: '_id', as: 'student' } },
+    { $unwind: { path: '$student', preserveNullAndEmptyArrays: true } },
+    {
+      $project: {
+        _id: 0,
+        id: '$passNo',
+        pass_id: { $toString: '$_id' },
+        pass_no: '$passNo',
+        type: { $toLower: '$movements.type' },
+        at: '$movements.at',
+        method: { $toLower: '$movements.method' },
+        gate: '$movements.gate',
+        note: '$movements.note',
+        inside_fence: '$movements.insideFence',
+        is_late: '$lateReturn',
+        student_name: '$student.name',
+        reg_no: '$student.studentProfile.rollNo',
+      },
+    },
+  ]).toArray();
+  res.json({
+    items: rows.map((row) => ({
+      ...row,
+      at: row.at.toISOString(),
+      is_late: row.type === 'return' && !!row.is_late,
+      method: row.method === 'qr' ? 'qr' : 'manual',
+    })),
+  });
 }));
 
 module.exports = r;

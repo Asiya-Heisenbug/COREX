@@ -87,7 +87,7 @@
     async handleCode(code) {
       var box = this.querySelector('[data-gp-result]');
       this._processing = true;
-      var input = /^GP1\./.test(code) ? { token: code } : { pass_no: code.toUpperCase() };
+      var input = /^GP[12]\./.test(code) ? { token: code } : { pass_no: code.toUpperCase() };
       box.innerHTML = '<div class="gp-loading"><span class="gp-spinner"></span> Checking…</div>';
       try {
         var v = await GP.gate.verify(input);
@@ -95,7 +95,6 @@
         box.innerHTML = this.verdictHtml(v);
         U.beep(v.evaluation.ok);
         this.fire('gate-verified', v);
-        if (this.hasAttribute('auto-confirm') && v.evaluation.ok && !v.evaluation.late && v.method === 'qr') await this.confirm();
       } catch (e) {
         U.beep(false);
         box.innerHTML = '<div class="gp-verdict gp-v-bad"><div class="gp-verdict-title">❌ ' + esc(e.status === 422 ? 'Invalid code' : 'Not found') + '</div><p>' + esc(e.message) + '</p></div>';
@@ -114,11 +113,21 @@
         (v.method === 'manual' ? '<div class="gp-note">Typed lookup — please check the student’s ID card.</div>' : '') +
         '<div class="gp-actions" style="margin-top:8px">' + (ev.ok ? '<button class="gp-btn gp-btn-success gp-btn-lg" data-gp-action="confirm">Confirm ' + (ev.action === 'exit' ? 'exit' : 'return') + '</button>' : '') + '<button class="gp-btn" data-gp-action="clear">' + (ev.ok ? 'Cancel' : 'Dismiss') + '</button></div></div>';
     }
-    async confirm() {
+    async confirm(overrideNote) {
       var pend = this._pending; if (!pend) return;
       var box = this.querySelector('[data-gp-result]');
       var body = Object.assign({}, pend.input, { gate: this.gateName() });
-      try { var pos = await GP.geo.getPosition({ timeout: 6000, maximumAge: 30000 }); body.lat = pos.lat; body.lng = pos.lng; } catch (_) { /* server decides if location is mandatory */ }
+      try {
+        var pos = await GP.geo.getPosition({ timeout: 6000, maximumAge: 0 });
+        body.lat = pos.lat; body.lng = pos.lng; body.accuracy = pos.accuracy;
+      } catch (e) {
+        box.innerHTML = '<div class="gp-verdict gp-v-bad"><div class="gp-verdict-title">❌ GPS verification needed</div><p>' + esc(e.message) + '</p><p>Allow location access on this security device, then confirm again.</p></div>';
+        return;
+      }
+      if (overrideNote) {
+        body.override_geofence = true;
+        body.note = overrideNote;
+      }
       try {
         var r = await GP.gate.confirm(body);
         this._pending = null;
@@ -128,7 +137,9 @@
         this.fire('gate-confirmed', r); this.loadRecent();
       } catch (e) {
         U.beep(false);
-        box.innerHTML = '<div class="gp-verdict gp-v-bad"><div class="gp-verdict-title">❌ Not recorded</div><p>' + esc(e.message) + '</p></div>';
+        var canOverride = !overrideNote && (e.code === 'not_at_gate' || e.code === 'geofence_not_configured');
+        box.innerHTML = '<div class="gp-verdict gp-v-bad"><div class="gp-verdict-title">❌ Not recorded</div><p>' + esc(e.message) + '</p>' +
+          (canOverride ? '<button class="gp-btn gp-btn-danger" data-gp-action="override">Record audited geofence override</button>' : '') + '</div>';
       }
     }
     async loadRecent() {
@@ -144,6 +155,10 @@
     onAction(a) {
       if (a === 'cam') { if (this._stream) this.stopCam(); else this.startCam(); }
       else if (a === 'confirm') this.confirm();
+      else if (a === 'override') {
+        var note = (prompt('Explain why the gate geofence is being overridden:') || '').trim();
+        if (note) this.confirm(note);
+      }
       else if (a === 'clear') { this._pending = null; this.querySelector('[data-gp-result]').innerHTML = ''; this._lastCode = null; }
       else super.onAction(a);
     }
@@ -151,22 +166,22 @@
   });
 
   /* ------------------------------------------------------------------ */
-  /* <gp-live-board show-map>  - who is outside right now  (security, staff, admin) */
+  /* <gp-live-board show-map> - who is outside right now */
   def('gp-live-board', class extends E {
-    static get roles() { return 'security staff admin'; }
+    static get roles() { return 'security admin'; }
     static get refreshSeconds() { return 30; }
     async load() {
       var res = await Promise.all([GP.gate.board(), this.hasAttribute('show-map') ? GP.geo.fences() : Promise.resolve({ items: [] })]);
       var d = res[0];
       var items = d.items.map(function (p) {
-        var gps = p.last_inside === null ? 'No GPS data' : (p.last_inside ? 'On campus' : 'Off campus');
+        var gps = p.last_inside === null ? 'No gate scan location' : (p.last_inside ? 'Inside campus' : 'Outside campus');
         return Object.assign({}, p, { gps_label: gps, gps_state: p.last_inside === null ? 'unknown' : p.last_inside ? 'inside' : 'outside' });
       });
       var summary = '<div class="gp-card-head"><h3>' + esc(this.getAttribute('title') || 'Students currently outside') + '</h3><div class="gp-row"><span class="gp-chip gp-chip-out">' + items.length + ' out</span>' + (d.overdue ? '<span class="gp-chip gp-chip-overdue">' + d.overdue + ' overdue</span>' : '') + '</div></div>';
       var body;
       if (!items.length) body = '<div class="gp-empty">' + esc(this.emptyText('Everyone is on campus.')) + '</div>';
       else if (this._tpl) body = this.itemsHtml(items);
-      else body = '<div class="gp-table-wrap"><table class="gp-table"><thead><tr><th>Student</th><th>Destination</th><th>Due back</th><th>Last GPS</th></tr></thead><tbody>' + items.map(function (p) {
+      else body = '<div class="gp-table-wrap"><table class="gp-table"><thead><tr><th>Student</th><th>Destination</th><th>Due back</th><th>Last gate scan</th></tr></thead><tbody>' + items.map(function (p) {
         return '<tr data-gp-id="' + p.id + '" class="' + (p.overdue ? 'gp-row-alert' : '') + '"><td><strong>' + esc(p.student_name) + '</strong><div class="gp-muted gp-small">' + esc([p.reg_no, p.hostel].filter(Boolean).join(' · ')) + '</div>' +
           (p.student_phone ? '<div class="gp-small"><a href="tel:' + esc(p.student_phone) + '">' + esc(p.student_phone) + '</a></div>' : '') + '</td>' +
           '<td>' + esc(p.destination || '-') + '<div class="gp-muted gp-small">' + esc(p.pass_no) + '</div></td>' +
@@ -228,48 +243,14 @@
   });
 
   /* ------------------------------------------------------------------ */
-  /* <gp-geo-status auto>  (students) - shares GPS with the server and shows inside/outside campus */
+  /* <gp-geo-status>  (students) - explains the gate-only location policy */
   def('gp-geo-status', class extends E {
     static get roles() { return 'student'; }
     static get live() { return false; }
     async load() {
-      var res = await Promise.all([GP.geo.fences(), GP.geo.status(), GP.meta()]);
-      this._fences = res[0].items; this._status = res[1]; this._interval = res[2].ping_interval_seconds || 30;
-      if (!this._last && this._status.location) this._last = { inside: this._status.location.inside, updated_at: this._status.location.updated_at, configured: true, pass: this._status.pass, message: '' };
-      this.paint();
-      if (this.hasAttribute('auto') && !this._tracker) this.start();
+      this.innerHTML = '<div class="gp-card gp-stack"><h3>' + esc(this.getAttribute('title') || 'Location privacy') + '</h3>' +
+        '<p class="gp-muted">GatePass does not track student locations in the background. GPS is requested only on the security device when a gate scan is confirmed, and the server records the scan location for geofence verification.</p></div>';
     }
-    cleanup() { this.stop(true); }
-    start() {
-      if (this._tracker) return;
-      this._err = null; this._waiting = true;
-      this._tracker = GP.geo.watch({
-        intervalSec: this._interval,
-        onPosition: (p) => { this._pos = p; this._waiting = false; this.paint(); },
-        onUpdate: (r) => { this._last = r; this.paint(); this.fire('geo-update', r); },
-        onError: (e) => { this._err = e.message; if (e.data && e.data.denied) this.stop(true); this.paint(); }
-      });
-      this.paint();
-    }
-    stop(silent) { if (this._tracker) { this._tracker.stop(); this._tracker = null; } this._waiting = false; if (!silent) this.paint(); }
-    paint() {
-      if (!this.isConnected || !GP.auth.user) return;
-      var l = this._last || {}, on = !!this._tracker, pos = this._pos;
-      var state = l.inside === true ? 'inside' : l.inside === false ? 'outside' : 'unknown';
-      var label = state === 'inside' ? 'Inside campus' : state === 'outside' ? 'Outside campus' : (l.configured === false ? 'No boundary set' : 'Location unknown');
-      var pass = (l.pass || this._status.pass);
-      var points = pos ? [{ lat: pos.lat, lng: pos.lng, label: 'You', state: state }] : (this._status.location && this._status.location.lat != null ? [{ lat: this._status.location.lat, lng: this._status.location.lng, label: 'Last seen', state: state }] : []);
-      this.innerHTML = '<div class="gp-card gp-stack"><div class="gp-card-head"><h3>' + esc(this.getAttribute('title') || 'Campus location') + '</h3><span class="gp-chip gp-chip-' + state + '">' + esc(label) + '</span></div>' +
-        (this._err ? '<div class="gp-error">' + esc(this._err) + '</div>' : '') +
-        '<p class="gp-muted">' + esc(on ? (this._waiting && !l.message ? 'Getting your location…' : (l.message || 'Sharing your location with the college.')) : 'Location sharing is off. Switch it on so the college can confirm you are within the campus boundary.') + '</p>' +
-        (pass ? '<div class="gp-note">Pass <strong>' + esc(pass.pass_no) + '</strong> · ' + esc(U.statusLabel(pass.status)) + (pass.status === 'out' ? ' · be back by ' + esc(U.dt(pass.to_time)) : '') + '</div>' : '') +
-        (l.events && l.events.length ? '<div class="gp-error">The warden/security has been alerted: ' + esc(l.events.join(', ').replace(/_/g, ' ')) + '.</div>' : '') +
-        U.mapSvg(this._fences, points) +
-        '<div class="gp-muted gp-small">' + (l.updated_at ? 'Last update ' + esc(U.rel(l.updated_at)) : '') + (pos && pos.accuracy ? ' · GPS accuracy ±' + Math.round(pos.accuracy) + ' m' : '') + '</div>' +
-        '<div class="gp-actions"><button class="gp-btn ' + (on ? '' : 'gp-btn-primary') + '" data-gp-action="toggle">' + (on ? 'Stop sharing' : 'Start sharing location') + '</button></div>' +
-        '<div class="gp-muted gp-small">Your location is only sent while this is on, and is deleted after 30 days. GPS needs https:// (or localhost).</div></div>';
-    }
-    onAction(a) { if (a === 'toggle') { if (this._tracker) this.stop(); else this.start(); } else super.onAction(a); }
   });
 
   /* ------------------------------------------------------------------ */
@@ -350,54 +331,29 @@
   });
 
   /* ------------------------------------------------------------------ */
-  /* <gp-users-admin>  (admin) */
+  /* <gp-users-admin> (admin; users are managed by Campus Operations) */
   def('gp-users-admin', class extends E {
     static get roles() { return 'admin'; }
     static get live() { return false; }
-    init() { this._f = { role: '', q: '' }; this._form = false; }
+    init() { this._f = { role: '', q: '' }; }
     async load() {
       var d = await GP.users.list({ role: this._f.role, q: this._f.q });
       var f = this._f;
-      var roles = ['', 'student', 'staff', 'security', 'admin'];
-      this.innerHTML = '<div class="gp-card-head"><h3>' + esc(this.getAttribute('title') || 'Users') + '</h3><button class="gp-btn gp-btn-primary gp-btn-sm" data-gp-action="toggle-form">' + (this._form ? 'Close' : 'Add user') + '</button></div>' +
-        (this._form ? this.formHtml() : '') +
+      var roles = ['', 'student', 'faculty', 'hod', 'security', 'admin'];
+      this.innerHTML = '<div class="gp-card-head"><h3>' + esc(this.getAttribute('title') || 'Campus accounts') + '</h3></div>' +
+        '<p class="gp-muted">Accounts, roles, departments, and mentor assignments come from the Campus Operations database.</p>' +
         '<form class="gp-filters" data-gp-submit="filter"><div class="gp-field"><label>Role</label><select class="gp-input" name="role">' + roles.map(function (r) { return '<option value="' + r + '"' + (r === f.role ? ' selected' : '') + '>' + (r || 'All') + '</option>'; }).join('') + '</select></div>' +
         '<div class="gp-field"><label>Search</label><input class="gp-input" name="q" value="' + esc(f.q) + '" placeholder="Name, email, reg no"></div><button class="gp-btn" type="submit">Search</button></form>' +
-        '<div class="gp-table-wrap"><table class="gp-table"><thead><tr><th>Name</th><th>Role</th><th>Contact</th><th>Details</th><th></th></tr></thead><tbody>' + d.items.map(function (u) {
+        '<div class="gp-table-wrap"><table class="gp-table"><thead><tr><th>Name</th><th>Role</th><th>Contact</th><th>Department</th><th>Faculty mentor</th></tr></thead><tbody>' + d.items.map(function (u) {
           return '<tr data-gp-id="' + u.id + '"><td><strong>' + esc(u.name) + '</strong>' + (u.active ? '' : ' <span class="gp-chip gp-chip-rejected">disabled</span>') + '<div class="gp-muted gp-small">' + esc(u.email) + '</div></td><td><span class="gp-chip">' + esc(u.role) + '</span></td>' +
-            '<td class="gp-small">' + esc(u.phone || '-') + (u.guardian_phone ? '<br>Guardian: ' + esc(u.guardian_phone) : '') + '</td><td class="gp-small">' + esc([u.reg_no, u.department, u.year && 'Yr ' + u.year, u.hostel].filter(Boolean).join(' · ') || '-') + '</td>' +
-            '<td><button class="gp-btn gp-btn-sm" data-gp-action="toggle-active">' + (u.active ? 'Disable' : 'Enable') + '</button> <button class="gp-btn gp-btn-sm" data-gp-action="reset-pw">Reset password</button></td></tr>';
+            '<td class="gp-small">' + esc(u.phone || '-') + '</td><td class="gp-small">' + esc(u.department || '-') + '</td>' +
+            '<td class="gp-small">' + esc(u.mentor_name || (u.mentor_id ? 'Assigned' : u.role === 'student' ? 'Not assigned' : '-')) + '</td></tr>';
         }).join('') + '</tbody></table></div>';
       this._users = d.items;
     }
-    formHtml() {
-      return '<form class="gp-card gp-stack" data-gp-submit="create" novalidate style="margin-bottom:12px"><div class="gp-form">' +
-        '<div class="gp-field"><label>Role</label><select class="gp-input" name="role"><option value="student">Student</option><option value="staff">Staff / Warden / HOD</option><option value="security">Security guard</option><option value="admin">Admin</option></select></div>' +
-        '<div class="gp-field"><label>Full name</label><input class="gp-input" name="name"></div><div class="gp-field"><label>Email</label><input class="gp-input" name="email" type="email"></div>' +
-        '<div class="gp-field"><label>Temporary password (min 8)</label><input class="gp-input" name="password" type="text" autocomplete="off"></div>' +
-        '<div class="gp-field"><label>Register no. (students)</label><input class="gp-input" name="reg_no"></div><div class="gp-field"><label>Department</label><input class="gp-input" name="department"></div>' +
-        '<div class="gp-field"><label>Year</label><input class="gp-input" name="year"></div><div class="gp-field"><label>Hostel / block</label><input class="gp-input" name="hostel"></div>' +
-        '<div class="gp-field"><label>Phone</label><input class="gp-input" name="phone"></div><div class="gp-field"><label>Guardian phone</label><input class="gp-input" name="guardian_phone"></div>' +
-        '<div class="gp-field gp-wide gp-error gp-hide" data-gp-err></div><div class="gp-actions"><button class="gp-btn gp-btn-primary" type="submit">Create user</button></div></div></form>';
-    }
     async onSubmit(n, form) {
-      if (n === 'filter') { this._f = { role: form.role.value, q: form.q.value.trim() }; return this.refresh(true); }
-      var err = form.querySelector('[data-gp-err]'); err.classList.add('gp-hide');
-      var body = {}; Array.prototype.forEach.call(form.elements, function (el) { if (el.name) body[el.name] = el.value.trim(); });
-      try { var r = await GP.users.create(body); U.toast('Created ' + r.user.name, 'success'); this._form = false; this.refresh(true); }
-      catch (e) { err.textContent = e.message; err.classList.remove('gp-hide'); }
-    }
-    async onAction(a, el) {
-      var id = this.itemId(el);
-      if (a === 'toggle-form') { this._form = !this._form; this.refresh(true); }
-      else if (a === 'toggle-active') {
-        var u = this._users.filter(function (x) { return x.id === id; })[0];
-        await this.guard(el, () => GP.users.update(id, { active: !u.active })); this.refresh(true);
-      } else if (a === 'reset-pw') {
-        var pw = prompt('New temporary password (min 8 characters):');
-        if (!pw) return;
-        await this.guard(el, () => GP.users.update(id, { password: pw })); U.toast('Password updated', 'success');
-      } else super.onAction(a, el);
+      this._f = { role: form.role.value, q: form.q.value.trim() };
+      this.refresh(true);
     }
   });
 
@@ -414,20 +370,25 @@
         num('grace_minutes', 'Grace period (minutes)', 'Late returns within this are not flagged') +
         num('early_exit_minutes', 'Early exit allowance (minutes)', 'Student may leave this long before the start time') +
         num('max_pass_hours', 'Longest pass (hours)', 'Requests longer than this are refused') +
-        num('overdue_escalation_minutes', 'Escalate after (minutes)', 'Extra minutes overdue before the admin is alerted') +
         num('min_trip_seconds', 'Double-scan guard (seconds)', 'A 2nd scan sooner than this after exit is ignored') +
-        num('ping_interval_seconds', 'GPS update interval (seconds)', 'How often student phones send location') +
-        num('max_gps_accuracy_m', 'Ignore GPS worse than (metres)', 'Inaccurate fixes never trigger alerts') +
-        chk('require_gate_geofence', 'Guard must be at the gate', 'Exit/return can only be confirmed from a device inside a gate/campus boundary') +
-        chk('require_on_campus_to_request', 'Student must be on campus to request', 'Uses GPS when a pass is requested') +
+        num('max_gps_accuracy_m', 'Maximum GPS error (metres)', 'Gate scans with worse reported accuracy are rejected') +
+        num('return_qr_validity_days', 'Return QR validity (days)', 'How long a late return QR remains valid') +
+        chk('require_gate_geofence', 'Require the security device inside a geofence', 'Scans outside configured gate/campus zones need an audited override') +
+        '<div class="gp-field gp-wide"><label>Approval workflow (one level per line, in order)</label><textarea class="gp-input" name="approval_workflow" rows="4">' + esc((s.approval_workflow || []).join('\n')) + '</textarea><span class="gp-muted gp-small">Allowed: MENTOR, FACULTY, HOD, CAMPUS_ADMIN</span></div>' +
+        '<div class="gp-field gp-wide"><label>Late-return thresholds (minutes=classification, one per line)</label><textarea class="gp-input" name="late_return_thresholds" rows="5">' + esc((s.late_return_thresholds || []).map(function (x) { return x.maxMinutes + '=' + x.classification; }).join('\n')) + '</textarea><span class="gp-muted gp-small">Classes: ON_TIME, MINOR_DELAY, MODERATE_DELAY, MAJOR_DELAY, SEVERE_DELAY</span></div>' +
         '<div class="gp-field gp-wide"><label>Reason choices (one per line)</label><textarea class="gp-input" name="reason_types" rows="6">' + esc((s.reason_types || []).join('\n')) + '</textarea></div>' +
         '<div class="gp-field gp-wide gp-error gp-hide" data-gp-err></div><div class="gp-actions"><button class="gp-btn gp-btn-primary" type="submit">Save settings</button></div></div></form>';
     }
     async onSubmit(n, form) {
       var err = form.querySelector('[data-gp-err]'); err.classList.add('gp-hide');
       var body = {};
-      ['grace_minutes', 'early_exit_minutes', 'max_pass_hours', 'overdue_escalation_minutes', 'min_trip_seconds', 'ping_interval_seconds', 'max_gps_accuracy_m'].forEach(function (k) { body[k] = Number(form[k].value); });
-      body.require_gate_geofence = form.require_gate_geofence.checked; body.require_on_campus_to_request = form.require_on_campus_to_request.checked;
+      ['grace_minutes', 'early_exit_minutes', 'max_pass_hours', 'min_trip_seconds', 'max_gps_accuracy_m', 'return_qr_validity_days'].forEach(function (k) { body[k] = Number(form[k].value); });
+      body.require_gate_geofence = form.require_gate_geofence.checked;
+      body.approval_workflow = form.approval_workflow.value.split(/\n+/).map(function (x) { return x.trim().toUpperCase(); }).filter(Boolean);
+      body.late_return_thresholds = form.late_return_thresholds.value.split(/\n+/).map(function (line) {
+        var parts = line.split('=');
+        return { maxMinutes: Number((parts[0] || '').trim()), classification: (parts[1] || '').trim().toUpperCase() };
+      });
       body.reason_types = form.reason_types.value.split(/\n+/).map(function (x) { return x.trim(); }).filter(Boolean);
       try { await GP.settings.update(body); U.toast('Settings saved', 'success'); await GP.meta(true); }
       catch (e) { err.textContent = e.message; err.classList.remove('gp-hide'); }

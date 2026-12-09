@@ -1,77 +1,95 @@
 'use strict';
-/**
- * Background jobs (run every minute while the server is up):
- *  - expire pending/approved passes whose time window has passed
- *  - raise OVERDUE alerts for students still "out" after return time + grace
- *      level 1: student, approver, security, staff
- *      level 2 (after `overdue_escalation_minutes` more): + admin
- *  - prune old location pings
- */
-const { db, getSettings } = require('../db');
+
+const { getDb } = require('../mongo');
+const { getSettings } = require('./settings');
 const { notify, notifyRoles } = require('./notifications');
 
-const MIN = 60000;
-
-function expireStale(now = new Date()) {
-  const rows = db.all(`SELECT id, student_id, pass_no, status FROM passes WHERE status IN ('pending','approved') AND to_time < ?`, now.toISOString());
-  for (const p of rows) {
-    db.run(`UPDATE passes SET status = 'expired', updated_at = ? WHERE id = ? AND status IN ('pending','approved')`, now.toISOString(), p.id);
-    notify(p.student_id, {
+async function expireStale(now = new Date()) {
+  const passes = await getDb().collection('gate_passes').find({
+    status: { $in: ['PENDING', 'PENDING_MENTOR', 'PENDING_FACULTY', 'PENDING_HOD', 'PENDING_ADMIN', 'PENDING_CAMPUS_ADMIN', 'APPROVED'] },
+    expectedReturn: { $lt: now },
+  }, { projection: { _id: 1, passNo: 1, status: 1, studentId: 1 } }).toArray();
+  let expired = 0;
+  for (const pass of passes) {
+    const result = await getDb().collection('gate_passes').updateOne(
+      { _id: pass._id, status: pass.status, expectedReturn: { $lt: now } },
+      { $set: { status: 'EXPIRED', updatedAt: now }, $unset: { activeKey: '', approvalStage: '' } }
+    );
+    if (!result.modifiedCount) continue;
+    expired += 1;
+    await notify(pass.studentId.toString(), {
       type: 'pass_expired',
       title: 'Gate pass expired',
-      body: `${p.pass_no} expired ${p.status === 'pending' ? 'before it was approved' : 'unused'}.`,
-      passId: p.id,
+      body: `${pass.passNo} expired before it could be used.`,
+      passId: pass._id.toString(),
     });
   }
-  return rows.length;
+  return expired;
 }
 
-function raiseOverdue(now = new Date()) {
-  const s = getSettings();
-  let count = 0;
-  const outPasses = db.all(
-    `SELECT p.*, u.name AS student_name, u.reg_no FROM passes p JOIN users u ON u.id = p.student_id WHERE p.status = 'out'`
-  );
-  for (const p of outPasses) {
-    const minsLate = Math.floor((now.getTime() - new Date(p.to_time).getTime()) / MIN);
-    if (minsLate <= s.grace_minutes) continue;
-    const who = `${p.student_name}${p.reg_no ? ` (${p.reg_no})` : ''}`;
-    if (p.overdue_level < 1) {
-      db.run('UPDATE passes SET overdue_level = 1 WHERE id = ?', p.id);
-      notify(p.student_id, { type: 'overdue', title: 'You are overdue', body: `Your pass ${p.pass_no} return time has passed. Please return to campus now.`, passId: p.id });
-      if (p.approver_id) notify(p.approver_id, { type: 'overdue', title: 'Student overdue', body: `${who} has not returned (${minsLate} min late).`, passId: p.id });
-      notifyRoles(['security', 'staff'], { type: 'overdue', title: 'Student overdue', body: `${who} has not returned (${minsLate} min late) - ${p.pass_no}.`, passId: p.id }, p.approver_id);
-      count++;
-    } else if (p.overdue_level < 2 && minsLate >= s.grace_minutes + s.overdue_escalation_minutes) {
-      db.run('UPDATE passes SET overdue_level = 2 WHERE id = ?', p.id);
-      notifyRoles(['admin', 'security'], { type: 'overdue_escalation', title: 'ESCALATION: student still outside', body: `${who} is ${minsLate} min overdue (${p.pass_no}). Guardian phone: ${p.guardian_phone || 'n/a'}.`, passId: p.id });
-      count++;
-    }
+async function raiseOverdue(now = new Date()) {
+  const settings = await getSettings();
+  const deadline = new Date(now.getTime() - settings.grace_minutes * 60000);
+  const passes = await getDb().collection('gate_passes').find({
+    status: { $in: ['OUT', 'OVERDUE'] },
+    expectedReturn: { $lt: deadline },
+    isOverdue: { $ne: true },
+  }).toArray();
+  let notified = 0;
+  for (const pass of passes) {
+    const result = await getDb().collection('gate_passes').updateOne(
+      { _id: pass._id, status: pass.status, isOverdue: { $ne: true } },
+      { $set: { isOverdue: true, overdueNotifiedAt: now, updatedAt: now } }
+    );
+    if (!result.modifiedCount) continue;
+    notified += 1;
+    const minutes = Math.max(0, Math.floor((now.getTime() - pass.expectedReturn.getTime()) / 60000));
+    const approverIds = [...new Set((pass.approvalStages || []).map((stage) => stage.approverId.toString()))];
+    await Promise.all([
+      notify(pass.studentId.toString(), {
+        type: 'overdue',
+        title: 'You are overdue',
+        body: `Your pass ${pass.passNo} is ${minutes} minutes past its expected return time. Please return to campus now.`,
+        passId: pass._id.toString(),
+      }),
+      ...approverIds.map((id) => notify(id, {
+        type: 'overdue',
+        title: 'Student overdue',
+        body: `A student with pass ${pass.passNo} is ${minutes} minutes past the expected return time.`,
+        passId: pass._id.toString(),
+      })),
+      notifyRoles(['security', 'admin'], {
+        type: 'overdue',
+        title: 'Student overdue',
+        body: `Pass ${pass.passNo} is ${minutes} minutes past the expected return time.`,
+        passId: pass._id.toString(),
+      }),
+    ]);
   }
-  return count;
+  return notified;
 }
 
-function pruneOldPings(days = 30) {
-  const cutoff = new Date(Date.now() - days * 24 * 3600 * 1000).toISOString();
-  return db.run('DELETE FROM location_pings WHERE at < ?', cutoff).changes;
-}
-
-function runOnce() {
-  try {
-    return { expired: expireStale(), overdue: raiseOverdue(), pruned: pruneOldPings() };
-  } catch (e) {
-    console.error('[jobs] failed:', e);
-    return null;
-  }
+async function runOnce(now = new Date()) {
+  const [expired, overdue] = await Promise.all([
+    expireStale(now),
+    raiseOverdue(now),
+  ]);
+  return { expired, overdue };
 }
 
 let timer = null;
 function start(intervalMs = 60 * 1000) {
   if (timer) return;
-  runOnce();
-  timer = setInterval(runOnce, intervalMs);
+  runOnce().catch((error) => console.error('[jobs] failed:', error));
+  timer = setInterval(() => {
+    runOnce().catch((error) => console.error('[jobs] failed:', error));
+  }, intervalMs);
   timer.unref();
 }
-function stop() { if (timer) clearInterval(timer); timer = null; }
 
-module.exports = { start, stop, runOnce, expireStale, raiseOverdue, pruneOldPings };
+function stop() {
+  if (timer) clearInterval(timer);
+  timer = null;
+}
+
+module.exports = { start, stop, runOnce, expireStale, raiseOverdue };

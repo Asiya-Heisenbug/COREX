@@ -7,7 +7,7 @@
 
      GP.config({ baseUrl: 'http://localhost:3000' });   // only if the page is NOT served by this server
      await GP.auth.login(email, password);
-     const { items } = await GP.passes.list({ status: 'pending' });
+     const { items } = await GP.passes.list({ status: 'PENDING_MENTOR' });
      GP.on('notification', n => console.log(n));        // also fired as DOM event "gp:notification"
    ========================================================================== */
 (function (global) {
@@ -152,9 +152,6 @@
     updateFence: function (id, f) { return put('/geo/fences/' + id, f); },
     deleteFence: function (id) { return del('/geo/fences/' + id); },
     check: function (lat, lng, kind) { return post('/geo/check', { lat: lat, lng: lng, kind: kind }); },
-    ping: function (p) { return post('/geo/ping', p); },
-    status: function () { return get('/geo/status'); },
-    trail: function (studentId) { return get('/geo/trail/' + studentId); },
 
     /** Promise of { lat, lng, accuracy } from the device GPS. */
     getPosition: function (opts) {
@@ -169,36 +166,6 @@
       });
     },
 
-    /**
-     * Continuous tracking for students: sends the latest GPS fix to the server every `intervalSec`
-     * and reports the result. Returns { stop(), last() }.
-     *   var t = GP.geo.watch({ intervalSec: 30, onUpdate: r => ..., onError: e => ... });
-     */
-    watch: function (o) {
-      o = o || {};
-      var interval = Math.max(10, o.intervalSec || 30) * 1000;
-      var latest = null, lastSentAt = 0, last = null, watchId = null, timer = null, stopped = false, sending = false;
-      function send() {
-        if (stopped || !latest || sending) return;
-        sending = true; lastSentAt = Date.now();
-        geo.ping({ lat: latest.lat, lng: latest.lng, accuracy: latest.accuracy }).then(function (r) {
-          last = Object.assign({ position: latest }, r); emit('geo-update', last); if (o.onUpdate) o.onUpdate(last);
-        }, function (e) { if (o.onError) o.onError(e); }).then(function () { sending = false; });
-      }
-      if (!navigator.geolocation) { if (o.onError) o.onError(GPError('This device does not support GPS location', 0)); return { stop: function () {}, last: function () { return null; } }; }
-      watchId = navigator.geolocation.watchPosition(function (p) {
-        latest = { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy };
-        if (o.onPosition) o.onPosition(latest);
-        if (Date.now() - lastSentAt >= interval) send();
-      }, function (e) {
-        if (o.onError) o.onError(GPError(e.code === 1 ? 'Location permission was denied' : 'Could not get your location', 0, { denied: e.code === 1 }));
-      }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 });
-      timer = setInterval(send, interval);
-      return {
-        stop: function () { stopped = true; if (watchId !== null) navigator.geolocation.clearWatch(watchId); clearInterval(timer); },
-        last: function () { return last; }
-      };
-    }
   };
 
   var es = null;

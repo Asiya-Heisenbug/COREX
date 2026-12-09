@@ -10,7 +10,8 @@ const fs = require('fs');
 const http = require('http');
 const https = require('https');
 const cfg = require('./src/config');
-const { db } = require('./src/db');
+const { close } = require('./src/mongo');
+const jobs = require('./src/services/jobs');
 const { createApp } = require('./src/app');
 
 const app = createApp();
@@ -23,12 +24,26 @@ if (process.env.SSL_KEY && process.env.SSL_CERT) {
   server = http.createServer(app);
 }
 
-server.listen(cfg.port, () => {
-  console.log('Gate Pass Management with Geo-Fencing');
-  console.log(`  Database : ${cfg.dbPath} (${db.driver})`);
-  console.log(`  Home     : ${scheme}://localhost:${cfg.port}/        (layout: ${cfg.layout})`);
-  console.log(`  Layouts  : ${scheme}://localhost:${cfg.port}/layouts`);
-  console.log(`  API      : ${scheme}://localhost:${cfg.port}/api/health`);
+app.locals.ready.then(() => {
+  const onListening = () => {
+    console.log('Gate Pass Management with Geo-Fencing');
+    console.log(`  Database : MongoDB ${cfg.mongoDbName}`);
+    console.log(`  Home     : ${scheme}://localhost:${cfg.port}/        (layout: ${cfg.layout})`);
+    console.log(`  Layouts  : ${scheme}://localhost:${cfg.port}/layouts`);
+    console.log(`  API      : ${scheme}://localhost:${cfg.port}/api/health`);
+  };
+  if (cfg.host) server.listen(cfg.port, cfg.host, onListening);
+  else server.listen(cfg.port, onListening);
+}).catch((error) => {
+  console.error('[startup] MongoDB initialization failed:', error);
+  process.exitCode = 1;
 });
 
-for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 1500).unref(); });
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => {
+  jobs.stop();
+  server.close(async () => {
+    await close();
+    process.exit(0);
+  });
+  setTimeout(() => process.exit(1), 5000).unref();
+});
