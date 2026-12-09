@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Users - COREX</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:0;padding:24px;background:#f7f7f9;color:#222}
+nav{display:flex;gap:16px;align-items:center;margin-bottom:20px}
+nav a{color:#1a56db;text-decoration:none}
+.card{background:#fff;border:1px solid #ddd;border-radius:8px;padding:16px;margin-bottom:20px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+input,select{padding:7px;width:100%;box-sizing:border-box}
+button{padding:7px 12px;cursor:pointer}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:8px;border-bottom:1px solid #eee;font-size:14px;vertical-align:top}
+.flash{background:#e8f0fe;padding:8px;border-radius:6px;margin-bottom:12px;word-break:break-all}
+</style>
+</head>
+<body>
+
+<nav>
+  <strong>COREX</strong>
+  <a href="{{ url_for('latecomers.list_latecomers') }}">Latecomers</a>
+  <a href="{{ url_for('classrooms.list_classrooms') }}">Classrooms</a>
+  <a href="{{ url_for('users.list_users') }}">Users</a>
+  <form method="post" action="{{ url_for('auth.logout') }}" style="margin-left:auto">
+    <button type="submit">Log out</button>
+  </form>
+</nav>
+
+{% with messages = get_flashed_messages() %}
+  {% for message in messages %}<div class="flash">{{ message }}</div>{% endfor %}
+{% endwith %}
+
+<div class="card">
+  <h2>Add user</h2>
+  <form method="post" action="{{ url_for('users.create_user') }}">
+    <div class="grid">
+      <input name="name" placeholder="Full name" required>
+      <input type="email" name="email" placeholder="Email" required>
+      <select name="role" required>
+        {% for r in roles %}<option value="{{ r }}">{{ role_labels[r] }}</option>{% endfor %}
+      </select>
+      <select name="department_id">
+        <option value="">No department</option>
+        {% for d in departments %}<option value="{{ d._id }}">{{ d.name }}</option>{% endfor %}
+      </select>
+      <input name="password" placeholder="Password (blank = auto-generate)">
+    </div>
+    <p><button type="submit">Create user</button></p>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Users</h2>
+  <table>
+    <tr><th>Name</th><th>Email</th><th>Role</th><th>Department</th><th>Active</th><th>Edit</th><th>Password</th></tr>
+    {% for u in users %}
+    <tr>
+      <td>{{ u.name }}</td>
+      <td>{{ u.email }}</td>
+      <td>{{ role_labels.get(u.role, u.role) }}</td>
+      <td>
+        {% for d in departments %}{% if d._id == u.department_id %}{{ d.name }}{% endif %}{% endfor %}
+      </td>
+      <td>{{ 'Yes' if u.is_active else 'No' }}</td>
+      <td>
+        <details>
+          <summary>Edit</summary>
+          <form method="post" action="{{ url_for('users.update_user', user_id=u._id) }}">
+            <div class="grid">
+              <input name="name" value="{{ u.name }}" required>
+              <select name="role">
+                {% for r in roles %}<option value="{{ r }}" {% if r == u.role %}selected{% endif %}>{{ role_labels[r] }}</option>{% endfor %}
+              </select>
+              <select name="department_id">
+                <option value="">No department</option>
+                {% for d in departments %}<option value="{{ d._id }}" {% if d._id == u.department_id %}selected{% endif %}>{{ d.name }}</option>{% endfor %}
+              </select>
+              <label><input type="checkbox" name="is_active" {% if u.is_active %}checked{% endif %}> Active</label>
+            </div>
+            <p><button type="submit">Save</button></p>
+          </form>
+        </details>
+      </td>
+      <td>
+        <form method="post" action="{{ url_for('users.reset_password', user_id=u._id) }}">
+          <button type="submit">Reset</button>
+        </form>
+      </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="7">No users found.</td></tr>
+    {% endfor %}
+  </table>
+</div>
+
+</body>
+</html>

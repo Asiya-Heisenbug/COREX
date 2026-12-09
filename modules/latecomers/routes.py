@@ -1,0 +1,256 @@
+import csv
+import io
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+from flask import Blueprint, abort, flash, g, jsonify, redirect, render_template, request, url_for, Response
+from config import Config
+from database import departments, latecomers, to_oid
+from services.audit import log_action
+from services.permissions import CAMPUS_ADMIN, FACULTY_STAFF, HOD, MAINTENANCE, SECURITY, STUDENT, SUPER_ADMIN, roles_required
+
+latecomers_bp = Blueprint("latecomers", __name__, url_prefix="/latecomers")
+RECORDERS = (SUPER_ADMIN, CAMPUS_ADMIN, HOD, FACULTY_STAFF, SECURITY)
+VIEWERS = RECORDERS + (STUDENT, MAINTENANCE)
+CAMPUS_TZ = ZoneInfo(Config.CAMPUS_TIMEZONE)
+REPEAT_THRESHOLD = 3
+DATE_FORMAT = "%d/%m/%Y"
+
+def _utcnow():
+    return datetime.now(timezone.utc)
+
+def _today():
+    return datetime.now(CAMPUS_TZ).date()
+
+def _local_start(day):
+    return datetime.combine(day, datetime.min.time(), tzinfo=CAMPUS_TZ).astimezone(timezone.utc)
+
+def _to_campus(value):
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(CAMPUS_TZ)
+
+def _parse_day(value):
+    if not value:
+        return None
+    try:
+        return datetime.strptime(value.strip(), DATE_FORMAT).date()
+    except ValueError:
+        raise ValueError("Date must be in DD/MM/YYYY format.")
+
+def _is_hod(user):
+    return user["role"] == HOD and user.get("department_id") is not None
+
+def _scope(user):
+    return {"department_id": user["department_id"]} if _is_hod(user) else {}
+
+def _day_query(user, args):
+    query = _scope(user)
+    if not _is_hod(user) and args.get("department_id"):
+        query["department_id"] = to_oid(args["department_id"])
+    day = _parse_day(args.get("date")) or _today()
+    query["arrival_at"] = {
+        "$gte": _local_start(day),
+        "$lt": _local_start(day + timedelta(days=1)),
+    }
+    if args.get("id_card") == "pending":
+        query.update({"id_card.collected": True, "id_card.returned": False})
+    return query, day
+
+def _repeat_rows(user):
+    pipeline = [
+        {"$match": _scope(user)},
+        {"$group": {
+            "_id": "$student_id",
+            "count": {"$sum": 1},
+            "student_name": {"$last": "$student_name"},
+            "department_id": {"$last": "$department_id"},
+        }},
+        {"$match": {"count": {"$gte": REPEAT_THRESHOLD}}},
+        {"$sort": {"count": -1}},
+    ]
+    return [
+        {
+            "student_id": r["_id"],
+            "student_name": r.get("student_name", ""),
+            "department_id": r.get("department_id"),
+            "count": r["count"],
+        }
+        for r in latecomers.aggregate(pipeline)
+    ]
+
+def _build_record(form, user):
+    student_id = form.get("student_id", "").strip().upper()
+    student_name = form.get("student_name", "").strip()
+    if not student_id:
+        raise ValueError("Roll number is required.")
+    if not student_name:
+        raise ValueError("Student name is required.")
+    try:
+        clock = datetime.strptime(form.get("arrival_time", ""), "%H:%M").time()
+    except ValueError:
+        raise ValueError("Enter a valid time.")
+    if _is_hod(user):
+        department_id = user["department_id"]
+    else:
+        raw = form.get("department_id", "")
+        if not raw:
+            raise ValueError("Choose a department.")
+        department_id = to_oid(raw)
+        if not departments.find_one({"_id": department_id}, {"_id": 1}):
+            raise ValueError("Unknown department.")
+    today = _today()
+    if latecomers.find_one({
+        "student_id": student_id,
+        "arrival_at": {"$gte": _local_start(today), "$lt": _local_start(today + timedelta(days=1))},
+    }, {"_id": 1}):
+        raise ValueError(f"{student_id} is already recorded as late today.")
+    arrival_at = datetime.combine(today, clock, tzinfo=CAMPUS_TZ).astimezone(timezone.utc)
+    collected = form.get("id_card_collected") == "on"
+    now = _utcnow()
+    return {
+        "student_id": student_id,
+        "student_name": student_name,
+        "department_id": department_id,
+        "arrival_at": arrival_at,
+        "remarks": form.get("remarks", "").strip(),
+        "recorded_by": user["_id"],
+        "id_card": {
+            "collected": collected,
+            "collected_at": now if collected else None,
+            "returned": False,
+            "returned_at": None,
+        },
+        "created_at": now,
+        "updated_at": now,
+    }
+
+def _find_scoped(record_id):
+    record = latecomers.find_one({"_id": to_oid(record_id), **_scope(g.current_user)})
+    if not record:
+        abort(404)
+    return record
+
+@latecomers_bp.route("/", methods=["GET"])
+@roles_required(*VIEWERS)
+def list_latecomers():
+    user = g.current_user
+    try:
+        query, day = _day_query(user, request.args)
+    except ValueError as error:
+        flash(str(error))
+        query, day = _day_query(user, {})
+    records = list(latecomers.find(query).sort("arrival_at", 1))
+    repeat_rows = _repeat_rows(user)
+    dept_names = {d["_id"]: d["name"] for d in departments.find({}, {"name": 1})}
+    now_campus = datetime.now(CAMPUS_TZ)
+    return render_template(
+        "modules/latecomers.html",
+        records=records,
+        repeat_rows=repeat_rows,
+        repeat_counts={r["student_id"]: r["count"] for r in repeat_rows},
+        dept_names=dept_names,
+        department_list=list(departments.find({}).sort("name", 1)),
+        selected_day=day.strftime(DATE_FORMAT),
+        today_label=day.strftime("%d %b %Y"),
+        now_time=now_campus.strftime("%H:%M"),
+        can_record=user["role"] in RECORDERS,
+        is_hod=_is_hod(user),
+        my_department_name=dept_names.get(user.get("department_id"), "-"),
+        filters=request.args,
+        export_url=url_for("latecomers.export_day", **request.args.to_dict()),
+    )
+
+@latecomers_bp.route("/", methods=["POST"])
+@roles_required(*RECORDERS)
+def create_latecomer():
+    try:
+        record = _build_record(request.form, g.current_user)
+    except ValueError as error:
+        flash(str(error))
+        return redirect(url_for("latecomers.list_latecomers"))
+    latecomers.insert_one(record)
+    flash(f"{record['student_id']} recorded.")
+    return redirect(url_for("latecomers.list_latecomers"))
+
+@latecomers_bp.route("/lookup", methods=["GET"])
+@roles_required(*RECORDERS)
+def lookup_student():
+    roll = request.args.get("roll", "").strip().upper()
+    if not roll:
+        return jsonify({})
+    last = latecomers.find_one(
+        {"student_id": roll, **_scope(g.current_user)},
+        sort=[("arrival_at", -1)],
+    )
+    if not last:
+        return jsonify({})
+    return jsonify({
+        "student_name": last.get("student_name", ""),
+        "department_id": str(last["department_id"]),
+    })
+
+@latecomers_bp.route("/export", methods=["GET"])
+@roles_required(*VIEWERS)
+def export_day():
+    try:
+        query, day = _day_query(g.current_user, request.args)
+    except ValueError as error:
+        abort(400, str(error))
+    dept_names = {d["_id"]: d["name"] for d in departments.find({}, {"name": 1})}
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(["Roll number", "Name", "Department", "Date", "Time", "Remarks", "ID card"])
+    for r in latecomers.find(query).sort("arrival_at", 1):
+        arrived = _to_campus(r["arrival_at"])
+        if r["id_card"]["returned"]:
+            id_status = "Returned"
+        elif r["id_card"]["collected"]:
+            id_status = "Collected, not returned"
+        else:
+            id_status = "Not collected"
+        writer.writerow([
+            r["student_id"],
+            r.get("student_name", ""),
+            dept_names.get(r["department_id"], "-"),
+            arrived.strftime("%d %b %Y"),
+            arrived.strftime("%I:%M %p"),
+            r.get("remarks", ""),
+            id_status,
+        ])
+    response = Response(buffer.getvalue(), mimetype="text/csv")
+    response.headers["Content-Disposition"] = f"attachment; filename=latecomers_{day.isoformat()}.csv"
+    return response
+
+@latecomers_bp.route("/<record_id>/id-card/collect", methods=["POST"])
+@roles_required(*RECORDERS)
+def collect_id_card(record_id):
+    record = _find_scoped(record_id)
+    if record["id_card"]["collected"]:
+        flash("ID card is already marked as collected.")
+    else:
+        now = _utcnow()
+        latecomers.update_one(
+            {"_id": record["_id"]},
+            {"$set": {"id_card.collected": True, "id_card.collected_at": now, "updated_at": now}},
+        )
+        log_action(g.current_user["_id"], "collect_id_card", "latecomers", "latecomers", record["_id"])
+        flash("ID card marked as collected.")
+    return redirect(url_for("latecomers.list_latecomers"))
+
+@latecomers_bp.route("/<record_id>/id-card/return", methods=["POST"])
+@roles_required(*RECORDERS)
+def return_id_card(record_id):
+    record = _find_scoped(record_id)
+    if not record["id_card"]["collected"]:
+        flash("No ID card was collected for this record.")
+    elif record["id_card"]["returned"]:
+        flash("ID card is already marked as returned.")
+    else:
+        now = _utcnow()
+        latecomers.update_one(
+            {"_id": record["_id"]},
+            {"$set": {"id_card.returned": True, "id_card.returned_at": now, "updated_at": now}},
+        )
+        log_action(g.current_user["_id"], "return_id_card", "latecomers", "latecomers", record["_id"])
+        flash("ID card marked as returned.")
+    return redirect(url_for("latecomers.list_latecomers"))

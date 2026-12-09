@@ -1,0 +1,6 @@
+flask
+pymongo
+dnspython
+python-dotenv
+bcrypt
+tzdata

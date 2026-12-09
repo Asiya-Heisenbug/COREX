@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Latecomers - COREX</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:0;padding:24px;background:#f7f7f9;color:#222}
+nav{display:flex;gap:16px;align-items:center;margin-bottom:20px}
+nav a{color:#1a56db;text-decoration:none}
+.card{background:#fff;border:1px solid #ddd;border-radius:8px;padding:16px;margin-bottom:20px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;align-items:center}
+input,select{padding:7px;width:100%;box-sizing:border-box}
+button,.btn{padding:7px 12px;cursor:pointer;display:inline-block}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:8px;border-bottom:1px solid #eee;font-size:14px}
+.flash{background:#e8f0fe;padding:8px;border-radius:6px;margin-bottom:12px}
+.muted{color:#777;font-size:13px}
+.badge{background:#d93025;color:#fff;border-radius:10px;padding:2px 8px;font-size:12px;margin-left:6px}
+.actions{display:flex;gap:8px;margin-top:8px}
+@media print{nav,.noprint{display:none}body{padding:0}}
+</style>
+</head>
+<body>
+
+<nav class="noprint">
+  <strong>COREX</strong>
+  <a href="{{ url_for('latecomers.list_latecomers') }}">Latecomers</a>
+  <a href="{{ url_for('classrooms.list_classrooms') }}">Classrooms</a>
+  {% if g.current_user.role == 'super_admin' %}<a href="{{ url_for('users.list_users') }}">Users</a>{% endif %}
+  <form method="post" action="{{ url_for('auth.logout') }}" style="margin-left:auto">
+    <button type="submit">Log out</button>
+  </form>
+</nav>
+
+{% with messages = get_flashed_messages() %}
+  {% for message in messages %}<div class="flash">{{ message }}</div>{% endfor %}
+{% endwith %}
+
+{% if can_record %}
+<div class="card noprint">
+  <h2>Record a latecomer</h2>
+  <p class="muted">Date: today, {{ today_label }}</p>
+  <form method="post" action="{{ url_for('latecomers.create_latecomer') }}">
+    <div class="grid">
+      <input id="roll" name="student_id" placeholder="Roll number" required autofocus autocomplete="off">
+      <input id="student_name" name="student_name" placeholder="Student name" required autocomplete="off">
+      {% if is_hod %}
+        <div>Department: <strong>{{ my_department_name }}</strong></div>
+      {% else %}
+        <select id="department_id" name="department_id" required>
+          <option value="">Select department</option>
+          {% for d in department_list %}<option value="{{ d._id }}">{{ d.name }}</option>{% endfor %}
+        </select>
+      {% endif %}
+      <input type="time" name="arrival_time" value="{{ now_time }}" required title="Arrival time">
+      <input name="remarks" placeholder="Remarks (optional)">
+      <label><input type="checkbox" name="id_card_collected" checked> ID card collected</label>
+    </div>
+    <p><button type="submit">Save</button></p>
+  </form>
+</div>
+{% endif %}
+
+<div class="card noprint">
+  <h2>Show records for a day</h2>
+  <form method="get" action="{{ url_for('latecomers.list_latecomers') }}">
+    <div class="grid">
+      <input name="date" placeholder="DD/MM/YYYY" value="{{ selected_day }}" pattern="\d{2}/\d{2}/\d{4}" title="Use DD/MM/YYYY" required>
+      {% if not is_hod %}
+      <select name="department_id">
+        <option value="">All departments</option>
+        {% for d in department_list %}
+          <option value="{{ d._id }}" {% if filters.get('department_id') == d._id|string %}selected{% endif %}>{{ d.name }}</option>
+        {% endfor %}
+      </select>
+      {% endif %}
+      <select name="id_card">
+        <option value="">All ID card status</option>
+        <option value="pending" {% if filters.get('id_card') == 'pending' %}selected{% endif %}>ID card not yet returned</option>
+      </select>
+    </div>
+    <p><button type="submit">Show</button></p>
+  </form>
+  <div class="actions noprint">
+    <a class="btn" href="{{ export_url }}">Download CSV</a>
+    <button type="button" onclick="window.print()">Print</button>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Latecomers on {{ today_label }} ({{ records|length }})</h2>
+  <table>
+    <tr>
+      <th>Roll number</th><th>Name</th><th>Department</th><th>Time</th><th>Remarks</th><th>ID card</th>
+      {% if can_record %}<th class="noprint">Action</th>{% endif %}
+    </tr>
+    {% for r in records %}
+    <tr>
+      <td>
+        {{ r.student_id }}
+        {% if r.student_id in repeat_counts %}<span class="badge">Late {{ repeat_counts[r.student_id] }}x</span>{% endif %}
+      </td>
+      <td>{{ r.student_name or '-' }}</td>
+      <td>{{ dept_names.get(r.department_id, '-') }}</td>
+      <td>{{ r.arrival_at|local_time }}</td>
+      <td>{{ r.remarks or '-' }}</td>
+      <td>
+        {% if r.id_card.returned %}Returned
+        {% elif r.id_card.collected %}Collected, not returned
+        {% else %}Not collected{% endif %}
+      </td>
+      {% if can_record %}
+      <td class="noprint">
+        {% if not r.id_card.collected %}
+          <form method="post" action="{{ url_for('latecomers.collect_id_card', record_id=r._id) }}" style="display:inline">
+            <button type="submit">Mark collected</button>
+          </form>
+        {% elif not r.id_card.returned %}
+          <form method="post" action="{{ url_for('latecomers.return_id_card', record_id=r._id) }}" style="display:inline">
+            <button type="submit">Mark returned</button>
+          </form>
+        {% else %}
+          Done
+        {% endif %}
+      </td>
+      {% endif %}
+    </tr>
+    {% else %}
+    <tr><td colspan="{{ 7 if can_record else 6 }}">No records for this day.</td></tr>
+    {% endfor %}
+  </table>
+</div>
+
+<div class="card">
+  <h2>Repeat latecomers (late {{ 3 }} or more times, all dates)</h2>
+  {% if repeat_rows %}
+  <table>
+    <tr><th>Roll number</th><th>Name</th><th>Department</th><th>Times late</th></tr>
+    {% for row in repeat_rows %}
+    <tr>
+      <td>{{ row.student_id }}</td>
+      <td>{{ row.student_name or '-' }}</td>
+      <td>{{ dept_names.get(row.department_id, '-') }}</td>
+      <td>{{ row.count }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p class="muted">No repeat latecomers yet.</p>
+  {% endif %}
+</div>
+
+<script>
+const roll = document.getElementById("roll");
+const nameBox = document.getElementById("student_name");
+const deptBox = document.getElementById("department_id");
+
+if (roll) {
+  roll.addEventListener("change", async () => {
+    const value = roll.value.trim();
+    if (!value) return;
+    try {
+      const res = await fetch("/latecomers/lookup?roll=" + encodeURIComponent(value), { credentials: "same-origin" });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.student_name && !nameBox.value) nameBox.value = data.student_name;
+      if (deptBox && data.department_id) deptBox.value = data.department_id;
+    } catch (err) {
+      /* lookup is optional; staff can type the details */
+    }
+  });
+}
+</script>
+
+</body>
+</html>

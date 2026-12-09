@@ -1,0 +1,44 @@
+from datetime import datetime
+from bson import ObjectId
+from bson.errors import InvalidId
+from pymongo import MongoClient
+from config import Config
+
+if not Config.MONGO_URI:
+    raise RuntimeError("MONGO_URI is missing. Add it to your local .env file.")
+
+client = MongoClient(Config.MONGO_URI, serverSelectionTimeoutMS=10000)
+db = client[Config.DB_NAME]
+
+users = db["users"]
+departments = db["departments"]
+classrooms = db["classrooms"]
+latecomers = db["latecomers"]
+hall_bookings = db["hall_bookings"]
+complaints = db["complaints"]
+gate_passes = db["gate_passes"]
+gate_scans = db["gate_scans"]
+events = db["events"]
+event_registrations = db["event_registrations"]
+event_attendance = db["event_attendance"]
+notifications = db["notifications"]
+audit_logs = db["audit_logs"]
+
+def to_oid(value):
+    if value is None or isinstance(value, ObjectId):
+        return value
+    try:
+        return ObjectId(value)
+    except (InvalidId, TypeError):
+        raise ValueError(f"Invalid id: {value}")
+
+def serialize(value):
+    if isinstance(value, ObjectId):
+        return str(value)
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, dict):
+        return {k: serialize(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [serialize(v) for v in value]
+    return value

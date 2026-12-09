@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Classrooms - COREX</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:0;padding:24px;background:#f7f7f9;color:#222}
+nav{display:flex;gap:16px;align-items:center;margin-bottom:20px}
+nav a{color:#1a56db;text-decoration:none}
+.card{background:#fff;border:1px solid #ddd;border-radius:8px;padding:16px;margin-bottom:20px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+input,select{padding:7px;width:100%;box-sizing:border-box}
+button{padding:7px 12px;cursor:pointer}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:8px;border-bottom:1px solid #eee;font-size:14px;vertical-align:top}
+.flash{background:#e8f0fe;padding:8px;border-radius:6px;margin-bottom:12px}
+</style>
+</head>
+<body>
+
+{% macro room_fields(room, room_types, availability_options) %}
+<div class="grid">
+  <input name="room_code" placeholder="Room code (e.g. CS-101)" value="{{ room.room_code if room else '' }}" required>
+  <input name="room_name" placeholder="Room name" value="{{ room.room_name if room else '' }}">
+  <select name="room_type">
+    {% for t in room_types %}
+      <option value="{{ t }}" {% if room and room.room_type == t %}selected{% endif %}>{{ t }}</option>
+    {% endfor %}
+  </select>
+  <input name="building" placeholder="Building" value="{{ room.building if room else '' }}">
+  <input type="number" name="floor" placeholder="Floor" value="{{ room.floor if room else 0 }}">
+  <input type="number" min="1" name="capacity" placeholder="Capacity" value="{{ room.capacity if room else '' }}" required>
+  <input name="facilities" placeholder="Facilities, comma separated" value="{{ (room.facilities or [])|join(', ') if room else '' }}">
+  <select name="availability_status">
+    {% for s in availability_options %}
+      <option value="{{ s }}" {% if room and room.availability_status == s %}selected{% endif %}>{{ s }}</option>
+    {% endfor %}
+  </select>
+  <label><input type="checkbox" name="is_bookable" {% if not room or room.is_bookable %}checked{% endif %}> Bookable</label>
+  <input name="notes" placeholder="Notes" value="{{ room.notes if room else '' }}">
+</div>
+{% endmacro %}
+
+<nav>
+  <strong>COREX</strong>
+  <a href="{{ url_for('latecomers.list_latecomers') }}">Latecomers</a>
+  <a href="{{ url_for('classrooms.list_classrooms') }}">Classrooms</a>
+  <form method="post" action="{{ url_for('auth.logout') }}" style="margin-left:auto">
+    <button type="submit">Log out</button>
+  </form>
+</nav>
+
+{% with messages = get_flashed_messages() %}
+  {% for message in messages %}<div class="flash">{{ message }}</div>{% endfor %}
+{% endwith %}
+
+<div class="card">
+  <h2>Search classrooms</h2>
+  <form method="get" action="{{ url_for('classrooms.list_classrooms') }}">
+    <div class="grid">
+      <input name="q" placeholder="Code or name" value="{{ filters.get('q', '') }}">
+      <select name="room_type">
+        <option value="">All types</option>
+        {% for t in room_types %}
+          <option value="{{ t }}" {% if filters.get('room_type') == t %}selected{% endif %}>{{ t }}</option>
+        {% endfor %}
+      </select>
+      <input name="building" placeholder="Building" value="{{ filters.get('building', '') }}">
+      <input type="number" name="floor" placeholder="Floor" value="{{ filters.get('floor', '') }}">
+      <input type="number" min="1" name="min_capacity" placeholder="Min capacity" value="{{ filters.get('min_capacity', '') }}">
+      <input name="facility" placeholder="Facility (e.g. Projector)" value="{{ filters.get('facility', '') }}">
+      <select name="availability_status">
+        <option value="">Any availability</option>
+        {% for s in availability_options %}
+          <option value="{{ s }}" {% if filters.get('availability_status') == s %}selected{% endif %}>{{ s }}</option>
+        {% endfor %}
+      </select>
+      <select name="is_bookable">
+        <option value="">Bookable or not</option>
+        <option value="true" {% if filters.get('is_bookable') == 'true' %}selected{% endif %}>Bookable</option>
+        <option value="false" {% if filters.get('is_bookable') == 'false' %}selected{% endif %}>Not bookable</option>
+      </select>
+    </div>
+    <p><button type="submit">Search</button> <a href="{{ url_for('classrooms.list_classrooms') }}">Clear</a></p>
+  </form>
+</div>
+
+{% if can_manage %}
+<div class="card">
+  <h2>Add classroom, lab or hall</h2>
+  <form method="post" action="{{ url_for('classrooms.create_classroom') }}">
+    {{ room_fields(None, room_types, availability_options) }}
+    <p><button type="submit">Add room</button></p>
+  </form>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Rooms</h2>
+  <table>
+    <tr><th>Code</th><th>Name</th><th>Type</th><th>Building</th><th>Floor</th><th>Capacity</th><th>Facilities</th><th>Bookable</th><th>Availability</th><th></th></tr>
+    {% for r in rooms %}
+    <tr>
+      <td>{{ r.room_code }}</td>
+      <td>{{ r.room_name or '-' }}</td>
+      <td>{{ r.room_type }}</td>
+      <td>{{ r.building or '-' }}</td>
+      <td>{{ r.floor }}</td>
+      <td>{{ r.capacity }}</td>
+      <td>{{ (r.facilities or [])|join(', ') or '-' }}</td>
+      <td>{{ 'Yes' if r.is_bookable else 'No' }}</td>
+      <td>
+        {% if g.current_user.role in ['super_admin', 'campus_admin', 'maintenance'] %}
+        <form method="post" action="{{ url_for('classrooms.update_availability', room_id=r._id) }}">
+          <select name="availability_status" onchange="this.form.submit()">
+            {% for s in availability_options %}
+              <option value="{{ s }}" {% if r.availability_status == s %}selected{% endif %}>{{ s }}</option>
+            {% endfor %}
+          </select>
+        </form>
+        {% else %}
+          {{ r.availability_status }}
+        {% endif %}
+      </td>
+      <td>
+        {% if can_manage %}
+        <details>
+          <summary>Edit</summary>
+          <form method="post" action="{{ url_for('classrooms.update_classroom', room_id=r._id) }}">
+            {{ room_fields(r, room_types, availability_options) }}
+            <p><button type="submit">Save changes</button></p>
+          </form>
+        </details>
+        {% endif %}
+      </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="10">No rooms found.</td></tr>
+    {% endfor %}
+  </table>
+</div>
+
+</body>
+</html>

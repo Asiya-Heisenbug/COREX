@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>COREX Login</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:360px;margin:80px auto;padding:0 16px;color:#222}
+input,button{width:100%;padding:8px;margin:6px 0;box-sizing:border-box}
+button{cursor:pointer}
+.flash{background:#fdecea;color:#b00020;padding:8px;border-radius:6px}
+</style>
+</head>
+<body>
+<h1>COREX Login</h1>
+{% with messages = get_flashed_messages() %}
+  {% for message in messages %}<p class="flash">{{ message }}</p>{% endfor %}
+{% endwith %}
+<form method="post">
+  <label>Email</label>
+  <input type="email" name="email" required>
+  <label>Password</label>
+  <input type="password" name="password" required>
+  <button type="submit">Log in</button>
+</form>
+</body>
+</html>
