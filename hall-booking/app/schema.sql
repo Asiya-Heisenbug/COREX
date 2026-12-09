@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS users (
     role          TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'faculty', 'hod', 'campus_admin', 'event_coordinator', 'super_admin', 'student', 'security', 'maintenance', 'admin')),
     department    TEXT,
     phone         TEXT,
+    mentor_id     INTEGER REFERENCES users(id),
     is_active     INTEGER NOT NULL DEFAULT 1,
     created_at    TEXT NOT NULL DEFAULT (datetime('now'))
 );

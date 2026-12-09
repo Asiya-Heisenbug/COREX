@@ -1,108 +1,78 @@
-# Gate Pass Management with Geo-Fencing
+# GatePass
 
-Digital gate passes for a college campus: **request → staff approval → QR code → gate scan (exit) → GPS geo-fence
-monitoring → gate scan (return)**, with live notifications and full exit/return history.
+GatePass is a standalone module using the Campus Operations MongoDB database. It authenticates existing `users`
+with bcrypt, follows configurable approval stages, issues separate one-use exit and return QR codes, records
+security gate scans, and stores geofence results, notifications, and audit records in the existing collections.
 
-Built so that **any front-end layout** your teammate designs can plug in: the backend and a widget kit are
-separate from the layout (see `docs/LAYOUTS.md`).
+## Run
 
-## Features
+Requires Node.js 18+ and access to the configured MongoDB database.
 
-| Requirement | What is implemented |
-|---|---|
-| Digital gate pass requests | Student form (reason, destination, leave/return time), validation, one active pass at a time, cancel |
-| Student verification | Role-based accounts (register no., department, hostel, guardian phone); disabled accounts are locked out instantly; guard sees photo-less ID card data to compare with the physical ID |
-| Staff approval | Approval queue with student details, approve / reject with note, student notified, expiry of stale requests |
-| QR-based gate verification | HMAC-signed QR codes (forgery and re-issue detection); camera scanner (BarcodeDetector + jsQR fallback) or typed pass number; allow/deny verdict screen; double-scan protection; time-window checks |
-| GPS campus geo-fencing | Circle or polygon campus boundaries and gate zones (admin UI); students share GPS; alerts when someone leaves without a scan or comes back without a return scan; GPS-accuracy filter and alert cooldown against false alarms; optional rules: guard must be at the gate, student must be on campus to request |
-| Exit and return tracking | Every scan is logged (who, when, gate, method, guard); late returns flagged; live "who is outside" board with overdue timers and last GPS state; CSV export |
-| Notifications | In-app bell + live toasts over Server-Sent Events: request, approval, exit, return, late, overdue, escalation (to admin after N minutes), geo-fence breach. Hook for SMS/e-mail in `src/services/notifications.js` |
-| Admin | Users, boundaries, business rules (grace period, max length, GPS interval, ...) |
-
-Roles: **student**, **staff** (warden / HOD / faculty), **security** (gate guard), **admin**.
-
-## Run it
-
-Requires Node.js 18+ (22.5+ recommended: it includes SQLite, so no native build is needed if `better-sqlite3` fails to install).
-
-```bash
+```powershell
 npm install
-npm run seed        # optional demo data
-npm start           # http://localhost:3000
-npm test            # end-to-end test of all rules
+npm start
+npm test
 ```
 
-Demo accounts (after `npm run seed`; admin exists from first start):
+The app loads Mongo configuration from `campus-db/.env` first, then `gatepass-module/.env`. Copy
+[.env.example](./.env.example) to `.env` if you want to configure GatePass separately:
 
-| Role | Email | Password |
-|---|---|---|
-| Admin | admin@college.edu | Admin@12345 |
-| Staff | warden@college.edu | Password@123 |
-| Security | guard@college.edu | Password@123 |
-| Student | arun@college.edu / priya@ / karthik@ / meena@college.edu | Password@123 |
-
-**First things to do as admin:** change the admin password; open *Geo-fence*, stand on campus and press
-"Use my location" to centre the campus boundary (the default is a placeholder in Bengaluru); set the radius or draw a polygon;
-optionally add a *gate zone*; review *Rules*.
-
-### Phones need HTTPS
-Browsers only allow **GPS and the camera** on `https://` or `http://localhost`. For real phone testing use a tunnel
-(`ngrok http 3000`, `cloudflared tunnel`) or local certificates:
-`mkcert -install && mkcert localhost 192.168.1.10`, then `SSL_KEY=... SSL_CERT=... npm start`.
-Typing the pass number at the gate works without a camera.
-
-## Project structure
-
-```
-server.js                  entry point
-src/
-  config.js  db.js  security.js  http.js  geo.js
-  routes/                  auth, users, passes, gate, geo, misc (notifications, movements, stats, settings, meta)
-  services/passes.js       workflow + gate rules      services/geofencing.js  GPS ping processing + alerts
-  services/jobs.js         expiry + overdue escalation services/notifications.js  DB + live SSE push
-public/
-  js/gp-loader.js          one-line integration       js/gp-sdk.js  JS client (window.GP)
-  js/gp-ui.js              directives + base widget    js/gp-widgets-*.js  the <gp-...> widgets
-  css/gp-widgets.css       theme (CSS variables)       vendor/jsQR.js  QR decoder fallback
-  layouts/classic|sidebar  two complete sample layouts
-  layouts/_blank           start a new layout here     layouts/_custom-markup  templates + SDK example
-scripts/seed.js            demo data                   tests/e2e.test.js  automated tests
-docs/LAYOUTS.md            how to plug in any layout   docs/API.md  REST reference
+```dotenv
+MONGODB_URI=mongodb://127.0.0.1:27017
+MONGODB_DB=CODEX
+PORT=3000
 ```
 
-## Using it with a different layout
+On startup, GatePass creates its indexes and default `gate_pass_settings` document. It does not create, seed,
+or modify Campus Operations users or passwords. Set up the database schema through the Campus Operations
+setup workflow before starting GatePass. Do not use demo credentials in production.
 
-```bash
-cp -r public/layouts/_blank public/layouts/my-layout     # edit index.html / add your CSS
-LAYOUT=my-layout npm start
-```
-Add `<script src="../../js/gp-loader.js"></script>`, drop in `<gp-...>` widgets, theme with `--gp-*` variables.
-Everything is explained in **docs/LAYOUTS.md**. React/Vue/Angular teams can use the SDK or the REST API directly
-(set `CORS_ORIGIN` for a separate dev server).
+### Local JSON demo
 
-### Add to an existing Express project
-```js
-const express = require('express');
-const app = express();
-require('./gatepass-module/src/app').mount(app, { staticPath: '/gatepass' });
-app.listen(3000);   // API: /api/*   layouts: /gatepass/layouts/classic/index.html
-```
+Run `npm run demo:json` to serve the demo on `http://localhost:3001`. Authentication and the users directory
+read the fake accounts from [fixtures/demo-users.json](./fixtures/demo-users.json). Other GatePass data uses
+the isolated local MongoDB database `gatepass_json_demo`; this command overrides the Campus Operations
+connection settings and does not connect to `COREX`. A local MongoDB service must be running.
 
-## How the key rules work
+Demo sign-in: `student@demo.test` / `DemoPass!2026` (the same demo password works for the other fixture users).
+The JSON user fixture is read-only; account creation and password changes remain disabled in GatePass.
 
-* **QR code** = `GP1.<payload>.<HMAC signature>`. The payload holds the pass id and a nonce that changes when the pass is decided, so
-  an old or forged code is rejected. The server always re-checks the pass status in the database, so a screenshot of a QR
-  cannot be used after the pass is used, cancelled or expired.
-* **Exit / return are automatic**: scanning an `approved` pass inside its window (minus the early-exit allowance) records the exit;
-  scanning an `out` pass records the return. A return after *return time + grace* is flagged late.
-* **Overdue**: a background job runs every minute. Past the grace period it alerts the student, approver and security;
-  after the escalation time it alerts admins with the guardian's phone number.
-* **Geo-fence alerts** use *observed crossings* (inside → outside) rather than a single reading, ignore inaccurate fixes, and are
-  rate-limited to one alert per student per 30 minutes. Location pings are deleted after 30 days.
-* Passwords use scrypt; sessions are signed tokens; login is rate-limited; all SQL is parameterised; all UI output is HTML-escaped.
+## Workflow
 
-## Production notes
+1. A student requests a pass with a reason, destination, exit time, and expected return time.
+2. The ordered approval workflow in `gate_pass_settings` determines the approvers. The default is mentor, then HOD.
+3. Final approval creates separate random exit and return QR tokens. Only token hashes are used to verify scans;
+   encrypted copies are stored so the student can retrieve the QR images.
+4. Security explicitly confirms each scan. GPS coordinates and reported accuracy are submitted only from the
+   security device during confirmation. The server calculates campus/gate geofence membership.
+5. Exit and return scans are atomically accepted once each and embedded in `gate_passes.movements`.
+   A return after `expectedReturn` receives a configured delay classification.
+6. Overdue passes generate notifications. Gate overrides require a reason and are written to `audit_logs`.
 
-Run behind HTTPS; set `JWT_SECRET` and `QR_SECRET` (otherwise generated into `data/`); back up `data/gatepass.db`;
-change the demo passwords. GPS from a browser can be spoofed by a determined student: treat geo-fence alerts as a
-supervision aid and the guard's QR scan as the source of truth.
+Continuous student location tracking is disabled. The `/api/geo/ping`, `/api/geo/status`, and
+`/api/geo/trail/:studentId` endpoints return `410 Gone`; student GPS is not stored outside gate scans.
+
+## Roles
+
+GatePass maps Campus Operations roles as follows: `STUDENT` to student, `FACULTY` to faculty,
+`HOD` to HOD, `SECURITY` to security, and `CAMPUS_ADMIN`/`SUPER_ADMIN` to admin. Account status and
+password hashes remain owned by Campus Operations. GatePass's users directory is read-only.
+
+## Geofences
+
+Campus administrators configure active campus and gate circles or polygons in the GatePass admin screen.
+When `require_gate_geofence` is enabled, scans outside the configured boundary are blocked unless an operator
+submits an audited override with a reason. Configure real coordinates before enabling this enforcement.
+
+## Tests
+
+`npm test` runs isolated unit tests for QR protection, gate decision rules, late classifications, geofence
+math, and settings mapping. It does not connect to or modify MongoDB.
+
+## Layouts and API
+
+The module serves the sample layouts in `public/layouts`. See [docs/LAYOUTS.md](./docs/LAYOUTS.md) for using
+the widget kit and [docs/API.md](./docs/API.md) for endpoint details.
+
+For phone camera/GPS access, serve the app over HTTPS; browsers allow these features on `http://localhost`
+as well.

@@ -15,8 +15,8 @@
   <div class="login-card">
     <div class="logo">&#128682;</div>
     <h1>Campus Gate Pass</h1>
-    <p class="sub">Digital gate passes with QR verification and campus geo-fencing</p>
-    <gp-login hint="Demo: arun@college.edu / Password@123 &nbsp;|&nbsp; warden@college.edu &nbsp;|&nbsp; guard@college.edu"></gp-login>
+    <p class="sub">Sign in with your Campus Operations account.</p>
+    <gp-login></gp-login>
   </div>
 </main>
 
@@ -30,13 +30,13 @@
       <a href="#my-passes"  data-gp-nav="my-passes"  data-gp-role="student">My passes</a>
       <a href="#history"    data-gp-nav="history"    data-gp-role="student">History</a>
 
-      <a href="#overview"   data-gp-nav="overview"   data-gp-role="staff admin">Overview</a>
-      <a href="#queue"      data-gp-nav="queue"      data-gp-role="staff admin">Approvals</a>
-      <a href="#all-passes" data-gp-nav="all-passes" data-gp-role="staff admin security">All passes</a>
+      <a href="#overview"   data-gp-nav="overview"   data-gp-role="faculty hod admin">Overview</a>
+      <a href="#queue"      data-gp-nav="queue"      data-gp-role="faculty hod admin">Approvals</a>
+      <a href="#all-passes" data-gp-nav="all-passes" data-gp-role="faculty hod security admin">All passes</a>
 
       <a href="#gate"       data-gp-nav="gate"       data-gp-role="security admin">Gate scanner</a>
-      <a href="#board"      data-gp-nav="board"      data-gp-role="security staff admin">Who&rsquo;s out</a>
-      <a href="#log"        data-gp-nav="log"        data-gp-role="security staff admin">Log</a>
+      <a href="#board"      data-gp-nav="board"      data-gp-role="security admin">Who&rsquo;s out</a>
+      <a href="#log"        data-gp-nav="log"        data-gp-role="security faculty hod admin">Log</a>
 
       <a href="#geofence"   data-gp-nav="geofence"   data-gp-role="admin">Geo-fence</a>
       <a href="#users"      data-gp-nav="users"      data-gp-role="admin">Users</a>
@@ -63,7 +63,7 @@
     <section data-gp-view="history" data-gp-role="student"><gp-movement-log title="My exits &amp; returns"></gp-movement-log></section>
 
     <!-- STAFF / ADMIN -->
-    <section data-gp-view="overview" data-gp-role="staff admin" data-gp-default="staff admin">
+    <section data-gp-view="overview" data-gp-role="faculty hod admin" data-gp-default="faculty hod admin">
       <h2>Overview</h2>
       <gp-stats></gp-stats>
       <div class="cols">
@@ -71,8 +71,8 @@
         <div><gp-live-board show-map></gp-live-board></div>
       </div>
     </section>
-    <section data-gp-view="queue" data-gp-role="staff admin"><h2>Approvals</h2><gp-approval-queue></gp-approval-queue></section>
-    <section data-gp-view="all-passes" data-gp-role="staff admin security"><h2>All gate passes</h2><gp-pass-list></gp-pass-list></section>
+    <section data-gp-view="queue" data-gp-role="faculty hod admin"><h2>Approvals</h2><gp-approval-queue></gp-approval-queue></section>
+    <section data-gp-view="all-passes" data-gp-role="faculty hod security admin"><h2>All gate passes</h2><gp-pass-list></gp-pass-list></section>
 
     <!-- SECURITY -->
     <section data-gp-view="gate" data-gp-role="security admin" data-gp-default="security">
@@ -81,8 +81,8 @@
     </section>
 
     <!-- SHARED -->
-    <section data-gp-view="board" data-gp-role="security staff admin"><gp-live-board show-map></gp-live-board></section>
-    <section data-gp-view="log" data-gp-role="security staff admin"><gp-movement-log></gp-movement-log></section>
+    <section data-gp-view="board" data-gp-role="security admin"><gp-live-board show-map></gp-live-board></section>
+    <section data-gp-view="log" data-gp-role="security faculty hod admin"><gp-movement-log></gp-movement-log></section>
 
     <!-- ADMIN -->
     <section data-gp-view="geofence" data-gp-role="admin"><h2>Geo-fence</h2><gp-geofence-admin></gp-geofence-admin></section>

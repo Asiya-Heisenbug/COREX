@@ -4,7 +4,7 @@
    You normally never edit this file. What it gives a layout author:
 
    1. DIRECTIVES - plain attributes you add to YOUR OWN html:
-        data-gp-role="student staff"   show this element only for those roles
+        data-gp-role="student faculty hod" show this element only for those roles
         data-gp-auth="in" | "out"      show only when signed in / signed out
         data-gp-bind="name"            put the user's name/role/email/reg_no/department/initials here
         data-gp-logout                 clicking this element signs the user out
@@ -56,9 +56,13 @@
   }
   function initials(name) { return String(name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(function (w) { return w[0].toUpperCase(); }).join(''); }
 
-  var STATUS = { pending: 'Pending approval', approved: 'Approved', rejected: 'Rejected', cancelled: 'Cancelled', out: 'Out of campus', returned: 'Returned', expired: 'Expired' };
+  var STATUS = {
+    PENDING_MENTOR: 'Waiting for faculty mentor', PENDING_HOD: 'Waiting for HOD',
+    APPROVED: 'Approved', REJECTED: 'Rejected', CANCELLED: 'Cancelled',
+    OUT: 'Out of campus', CLOSED: 'Returned', EXPIRED: 'Expired',
+  };
   function statusLabel(s) { return STATUS[s] || s; }
-  function chip(status, text) { return '<span class="gp-chip gp-chip-' + esc(status) + '">' + esc(text || statusLabel(status)) + '</span>'; }
+  function chip(status, text) { return '<span class="gp-chip gp-chip-' + esc(String(status).toLowerCase()) + '">' + esc(text || statusLabel(status)) + '</span>'; }
 
   /** Add the computed, display-ready fields that templates can use. */
   function decorate(item) {
@@ -257,7 +261,7 @@
       }
       return items.map(def).join('');
     }
-    itemId(el) { var h = el.closest('[data-gp-id]'); return h ? Number(h.getAttribute('data-gp-id')) : null; }
+    itemId(el) { var h = el.closest('[data-gp-id]'); return h ? h.getAttribute('data-gp-id') : null; }
     attrNum(name, d) { var v = parseInt(this.getAttribute(name), 10); return isFinite(v) ? v : d; }
     emptyText(d) { return this.getAttribute('empty') || d; }
     async guard(btn, fn) { // disable a button while an async action runs, toast errors

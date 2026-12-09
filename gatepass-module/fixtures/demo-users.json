@@ -1,0 +1,60 @@
+{
+  "departments": [
+    {
+      "_id": "64f000000000000000000010",
+      "name": "Demo Engineering",
+      "code": "DEMO",
+      "hodUserId": "64f000000000000000000003"
+    }
+  ],
+  "users": [
+    {
+      "_id": "64f000000000000000000001",
+      "name": "Demo Student",
+      "email": "student@demo.test",
+      "password_hash": "$2a$10$zuhNxXskrQoJjgtX7lvlTOhfPbR.LoKaXiEv6uAdubBAJzQJqwW8y",
+      "role": "student",
+      "is_active": true,
+      "department_id": "64f000000000000000000010",
+      "studentProfile": {
+        "rollNo": "DEMO001",
+        "year": 2,
+        "mentorId": "64f000000000000000000002"
+      }
+    },
+    {
+      "_id": "64f000000000000000000002",
+      "name": "Demo Faculty",
+      "email": "faculty@demo.test",
+      "password_hash": "$2a$10$zuhNxXskrQoJjgtX7lvlTOhfPbR.LoKaXiEv6uAdubBAJzQJqwW8y",
+      "role": "faculty_staff",
+      "is_active": true,
+      "department_id": "64f000000000000000000010"
+    },
+    {
+      "_id": "64f000000000000000000003",
+      "name": "Demo HOD",
+      "email": "hod@demo.test",
+      "password_hash": "$2a$10$zuhNxXskrQoJjgtX7lvlTOhfPbR.LoKaXiEv6uAdubBAJzQJqwW8y",
+      "role": "hod",
+      "is_active": true,
+      "department_id": "64f000000000000000000010"
+    },
+    {
+      "_id": "64f000000000000000000004",
+      "name": "Demo Security",
+      "email": "security@demo.test",
+      "password_hash": "$2a$10$zuhNxXskrQoJjgtX7lvlTOhfPbR.LoKaXiEv6uAdubBAJzQJqwW8y",
+      "role": "security",
+      "is_active": true
+    },
+    {
+      "_id": "64f000000000000000000005",
+      "name": "Demo Admin",
+      "email": "admin@demo.test",
+      "password_hash": "$2a$10$zuhNxXskrQoJjgtX7lvlTOhfPbR.LoKaXiEv6uAdubBAJzQJqwW8y",
+      "role": "super_admin",
+      "is_active": true
+    }
+  ]
+}

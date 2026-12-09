@@ -1,64 +1,112 @@
 'use strict';
-/**
- * Notification centre.
- *  - persists notifications in the DB (so they show up in the bell list / on next login)
- *  - pushes them live to connected browsers over Server-Sent Events (SSE)
- * To also send SMS / email / push, add a call inside `deliverExternal` below.
- */
-const { db } = require('../db');
 
-const clients = new Map(); // userId -> Set<res>
+const { getDb, objectId } = require('../mongo');
+const { ROLE_NAMES } = require('./mongo-users');
 
-function deliverExternal(/* userId, notification */) {
-  // Hook for SMS (Twilio/MSG91), email (nodemailer), FCM web-push, WhatsApp, ...
+const clients = new Map();
+
+function notificationView(document) {
+  return {
+    id: document._id.toString(),
+    type: document.type,
+    title: document.title,
+    body: document.message || null,
+    message: document.message || null,
+    read: !!document.isRead,
+    created_at: document.createdAt.toISOString(),
+    pass_id: document.entity && document.entity.type === 'gate_pass'
+      ? document.entity.id.toString()
+      : null,
+  };
 }
 
 function push(userId, event, data) {
-  const set = clients.get(userId);
+  const set = clients.get(String(userId));
   if (!set) return;
   const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
   for (const res of set) {
-    try { res.write(payload); } catch (_) { set.delete(res); }
+    try {
+      res.write(payload);
+    } catch (error) {
+      set.delete(res);
+      if (set.size === 0) clients.delete(String(userId));
+    }
   }
 }
 
-function notify(userId, { type, title, body = null, passId = null }) {
-  if (!userId) return null;
-  const r = db.run(
-    'INSERT INTO notifications(user_id,type,title,body,pass_id) VALUES(?,?,?,?,?)',
-    userId, type, title, body, passId
-  );
-  const n = db.get('SELECT * FROM notifications WHERE id = ?', r.lastInsertRowid);
-  push(userId, 'notification', { ...n, read: !!n.read });
-  deliverExternal(userId, n);
-  return n;
+async function notify(userId, { type, title, body = null, passId = null }) {
+  const recipient = objectId(String(userId || ''));
+  if (!recipient) throw new Error('Cannot create a notification without a valid user id');
+  const pass = passId ? objectId(String(passId)) : null;
+  const document = {
+    userId: recipient,
+    title,
+    message: body,
+    type,
+    isRead: false,
+    createdAt: new Date(),
+  };
+  if (pass) document.entity = { type: 'gate_pass', id: pass };
+  const result = await getDb().collection('notifications').insertOne(document);
+  const stored = { ...document, _id: result.insertedId };
+  const view = notificationView(stored);
+  push(recipient.toString(), 'notification', view);
+  return view;
 }
 
-function notifyRoles(roles, payload, exceptUserId = null) {
-  const list = Array.isArray(roles) ? roles : [roles];
-  const q = `SELECT id FROM users WHERE active = 1 AND role IN (${list.map(() => '?').join(',')})`;
-  for (const u of db.all(q, ...list)) {
-    if (u.id !== exceptUserId) notify(u.id, payload);
+async function notifyRoles(roles, payload, exceptUserId = null) {
+  const names = new Set();
+  for (const role of Array.isArray(roles) ? roles : [roles]) {
+    if (role === 'admin') {
+      names.add('SUPER_ADMIN');
+      names.add('CAMPUS_ADMIN');
+    } else {
+      const name = Object.keys(ROLE_NAMES).find((key) => ROLE_NAMES[key] === role);
+      if (name) names.add(name);
+    }
   }
+  if (!names.size) return [];
+  const except = objectId(String(exceptUserId || ''));
+  const users = await getDb().collection('users').find({
+    status: 'ACTIVE',
+    roleName: { $in: [...names] },
+  }, { projection: { _id: 1 } }).toArray();
+  const recipients = users.filter((user) => !except || !user._id.equals(except));
+  return Promise.all(recipients.map((user) => notify(user._id.toString(), payload)));
 }
 
 function subscribe(userId, res) {
+  const key = String(userId);
   res.writeHead(200, {
     'Content-Type': 'text/event-stream',
     'Cache-Control': 'no-cache, no-transform',
     Connection: 'keep-alive',
     'X-Accel-Buffering': 'no',
   });
-  res.write(`retry: 5000\n\n`);
-  res.write(`event: hello\ndata: {"ok":true}\n\n`);
-  if (!clients.has(userId)) clients.set(userId, new Set());
-  clients.get(userId).add(res);
-  const keepAlive = setInterval(() => { try { res.write(': ping\n\n'); } catch (_) { /* closed */ } }, 25000);
+  res.write('retry: 5000\n\n');
+  res.write('event: hello\ndata: {"ok":true}\n\n');
+  if (!clients.has(key)) clients.set(key, new Set());
+  clients.get(key).add(res);
+  const keepAlive = setInterval(() => {
+    try {
+      res.write(': ping\n\n');
+    } catch (_) {
+      clearInterval(keepAlive);
+      const set = clients.get(key);
+      if (set) {
+        set.delete(res);
+        if (!set.size) clients.delete(key);
+      }
+    }
+  }, 25000);
   res.on('close', () => {
     clearInterval(keepAlive);
-    const set = clients.get(userId);
-    if (set) { set.delete(res); if (!set.size) clients.delete(userId); }
+    const set = clients.get(key);
+    if (set) {
+      set.delete(res);
+      if (!set.size) clients.delete(key);
+    }
   });
 }
 
-module.exports = { notify, notifyRoles, subscribe, push };
+module.exports = { notify, notifyRoles, subscribe, push, notificationView };

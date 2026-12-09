@@ -129,10 +129,10 @@ textarea.gp-input { min-height: 70px; resize: vertical; }
   font-size: 11px; font-weight: 700; letter-spacing: .02em; text-transform: uppercase; white-space: nowrap;
   background: var(--gp-surface-2); color: var(--gp-muted); border: 1px solid var(--gp-border);
 }
-.gp-chip-pending   { color: var(--gp-warning); background: color-mix(in srgb, var(--gp-warning) 12%, transparent); border-color: color-mix(in srgb, var(--gp-warning) 35%, transparent); }
+.gp-chip-pending, .gp-chip-pending_mentor, .gp-chip-pending_hod { color: var(--gp-warning); background: color-mix(in srgb, var(--gp-warning) 12%, transparent); border-color: color-mix(in srgb, var(--gp-warning) 35%, transparent); }
 .gp-chip-approved  { color: var(--gp-info);    background: color-mix(in srgb, var(--gp-info) 12%, transparent);    border-color: color-mix(in srgb, var(--gp-info) 35%, transparent); }
 .gp-chip-out       { color: var(--gp-primary); background: var(--gp-primary-soft); border-color: color-mix(in srgb, var(--gp-primary) 35%, transparent); }
-.gp-chip-returned  { color: var(--gp-success); background: color-mix(in srgb, var(--gp-success) 12%, transparent); border-color: color-mix(in srgb, var(--gp-success) 35%, transparent); }
+.gp-chip-returned, .gp-chip-closed { color: var(--gp-success); background: color-mix(in srgb, var(--gp-success) 12%, transparent); border-color: color-mix(in srgb, var(--gp-success) 35%, transparent); }
 .gp-chip-rejected, .gp-chip-overdue, .gp-chip-late, .gp-chip-outside { color: var(--gp-danger); background: color-mix(in srgb, var(--gp-danger) 12%, transparent); border-color: color-mix(in srgb, var(--gp-danger) 35%, transparent); }
 .gp-chip-inside    { color: var(--gp-success); background: color-mix(in srgb, var(--gp-success) 12%, transparent); border-color: color-mix(in srgb, var(--gp-success) 35%, transparent); }
 .gp-chip-cancelled, .gp-chip-expired { opacity: .8; }

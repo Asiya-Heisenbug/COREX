@@ -57,6 +57,21 @@ Open http://localhost:5000 for the demo page. API root: http://localhost:5000/ap
 
 Run the tests: `python -m pytest -q`
 
+## GatePass users and faculty mentors
+
+GatePass can use this module's SQLite `users` table as its shared source for
+accounts, passwords, roles, and active status. Before a student can request a
+GatePass, an administrator must assign an active faculty member as their mentor
+in the same department (when both departments are set). Update a student with
+the admin-only `PUT /api/users/<student_id>` endpoint:
+
+```json
+{"mentor_id": 42}
+```
+
+The `mentor_id` column is added by the normal additive database migration when
+the Hall Booking app starts. GatePass reads this database without writing to it.
+
 Production: `gunicorn -w 2 -b 0.0.0.0:5000 wsgi:app` (or `docker build -t hallbooking . && docker run -p 5000:5000 -v $(pwd)/data:/srv/hall-booking/data hallbooking`). Set `SECRET_KEY`, `SERVE_DEMO=false` and `CORS_ORIGINS=https://your-frontend`.
 
 For browser auth in production, use HTTPS and set `AUTH_COOKIE_SECURE=true`,
