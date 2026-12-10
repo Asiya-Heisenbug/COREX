@@ -19,7 +19,7 @@ def login():
             log_action(user["_id"], "login", "auth", "users", user["_id"])
             next_url = request.args.get("next", "")
             if not next_url.startswith("/") or next_url.startswith("//"):
-                next_url = url_for("latecomers.list_latecomers")
+                next_url = url_for("dashboard")
             return redirect(next_url)
         flash("Invalid email or password")
     return render_template("login.html")
