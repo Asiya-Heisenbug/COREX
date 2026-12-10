@@ -8,7 +8,7 @@ if not Config.MONGO_URI:
     raise RuntimeError("MONGO_URI is missing. Add it to your local .env file.")
 
 client = MongoClient(Config.MONGO_URI, serverSelectionTimeoutMS=10000)
-db = client[Config.DB_NAME]
+db = client[Config.DB_NAME or "corex_db"]
 
 users = db["users"]
 departments = db["departments"]
@@ -24,6 +24,7 @@ event_attendance = db["event_attendance"]
 notifications = db["notifications"]
 audit_logs = db["audit_logs"]
 
+
 def to_oid(value):
     if value is None or isinstance(value, ObjectId):
         return value
@@ -31,6 +32,7 @@ def to_oid(value):
         return ObjectId(value)
     except (InvalidId, TypeError):
         raise ValueError(f"Invalid id: {value}")
+
 
 def serialize(value):
     if isinstance(value, ObjectId):

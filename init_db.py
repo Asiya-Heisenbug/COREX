@@ -1,6 +1,7 @@
 import os
 from datetime import datetime, timezone
 from bcrypt import gensalt, hashpw
+from pymongo.errors import DuplicateKeyError, OperationFailure
 from database import (
     audit_logs, classrooms, complaints, departments, event_attendance,
     event_registrations, events, gate_passes, gate_scans, hall_bookings,
@@ -35,25 +36,34 @@ DEPARTMENTS = [
     ("NFSM", "B.Sc Nutrition Food Service Management & Dietetics"),
 ]
 
+
+def _safe_index(collection, keys, **kwargs):
+    try:
+        collection.create_index(keys, **kwargs)
+    except (OperationFailure, DuplicateKeyError) as exc:
+        print(f"Index skipped on {collection.name}: {exc}")
+
+
 def create_indexes():
-    users.create_index("email", unique=True)
-    departments.create_index("code", unique=True)
-    classrooms.create_index("room_code", unique=True)
-    classrooms.create_index([("is_bookable", 1), ("availability_status", 1)])
-    classrooms.create_index([("building", 1), ("floor", 1)])
-    latecomers.create_index([("student_id", 1), ("arrival_at", -1)])
-    latecomers.create_index([("department_id", 1), ("arrival_at", -1)])
-    latecomers.create_index([("id_card.collected", 1), ("id_card.returned", 1)])
-    hall_bookings.create_index("venue_id")
-    events.create_index("venue_id")
-    event_registrations.create_index("event_id")
-    event_attendance.create_index("event_id")
-    complaints.create_index([("department_id", 1), ("status", 1)])
-    gate_passes.create_index([("student_id", 1), ("status", 1)])
-    gate_scans.create_index([("gate_pass_id", 1), ("scanned_at", -1)])
-    notifications.create_index([("recipient_id", 1), ("is_read", 1), ("created_at", -1)])
-    audit_logs.create_index([("target_collection", 1), ("created_at", -1)])
-    audit_logs.create_index([("actor_id", 1), ("created_at", -1)])
+    _safe_index(users, "email", unique=True)
+    _safe_index(departments, "code", unique=True)
+    _safe_index(classrooms, "room_code", unique=True)
+    _safe_index(classrooms, [("is_bookable", 1), ("availability_status", 1)])
+    _safe_index(classrooms, [("building", 1), ("floor", 1)])
+    _safe_index(latecomers, [("student_id", 1), ("arrival_at", -1)])
+    _safe_index(latecomers, [("department_id", 1), ("arrival_at", -1)])
+    _safe_index(latecomers, [("id_card.collected", 1), ("id_card.returned", 1)])
+    _safe_index(hall_bookings, "venue_id")
+    _safe_index(events, "venue_id")
+    _safe_index(event_registrations, "event_id")
+    _safe_index(event_attendance, "event_id")
+    _safe_index(complaints, [("department_id", 1), ("status", 1)])
+    _safe_index(gate_passes, [("student_id", 1), ("status", 1)])
+    _safe_index(gate_scans, [("gate_pass_id", 1), ("scanned_at", -1)])
+    _safe_index(notifications, [("recipient_id", 1), ("is_read", 1), ("created_at", -1)])
+    _safe_index(audit_logs, [("target_collection", 1), ("created_at", -1)])
+    _safe_index(audit_logs, [("actor_id", 1), ("created_at", -1)])
+
 
 def seed_departments():
     now = datetime.now(timezone.utc)
@@ -61,8 +71,9 @@ def seed_departments():
         if not departments.find_one({"code": code}):
             departments.insert_one({"code": code, "name": name, "created_at": now, "updated_at": now})
 
+
 def seed_super_admin():
-    email = os.getenv("ADMIN_EMAIL", "").lower()
+    email = os.getenv("ADMIN_EMAIL", "").strip().lower()
     password = os.getenv("ADMIN_PASSWORD", "")
     if not email or not password or users.find_one({"email": email}):
         return
@@ -77,6 +88,7 @@ def seed_super_admin():
         "created_at": now,
         "updated_at": now,
     })
+
 
 if __name__ == "__main__":
     create_indexes()
