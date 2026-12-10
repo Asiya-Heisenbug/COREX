@@ -197,6 +197,7 @@ def _booking_row(b, user):
         "end": _fmt(b.get("end_at")),
         "booked_by": b.get("booked_by_name", "-"),
         "purpose": b.get("purpose", ""),
+        "start_iso": b["start_at"].isoformat() if b.get("start_at") else "",
         "can_cancel": b.get("booked_by") == user["_id"] or user["role"] in MANAGERS,
         "cancel_url": url_for("classrooms.cancel_booking", booking_id=str(b["_id"])),
     }
@@ -289,6 +290,12 @@ def update_classroom(room_id):
     except ValidationError as exc:
         return _reply(str(exc), False)
 
+    # The edit form has no department or notes fields, so keep the saved values.
+    if "department_id" not in request.form:
+        data.pop("department_id", None)
+    if "notes" not in request.form:
+        data.pop("notes", None)
+
     try:
         result = classrooms.update_one({"_id": oid}, {"$set": data})
     except DuplicateKeyError:
@@ -371,6 +378,17 @@ def book_classroom(room_id):
         "status": "confirmed",
         "created_at": _utcnow(),
     })
+
+    # Re-check after inserting: if two people booked at the same moment, undo this one.
+    overlaps = hall_bookings.count_documents({
+        "venue_id": oid,
+        "status": {"$ne": "cancelled"},
+        "start_at": {"$lt": end},
+        "end_at": {"$gt": start},
+    })
+    if overlaps > 1:
+        hall_bookings.delete_one({"_id": result.inserted_id})
+        return _reply("This room was just booked by someone else for that time.", False)
 
     log_action(user["_id"], "book_classroom", "classrooms", "hall_bookings", result.inserted_id, {"room": room["room_code"]})
     booking = hall_bookings.find_one({"_id": result.inserted_id})

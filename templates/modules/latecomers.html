@@ -5,7 +5,9 @@
 
 {% block content %}
 
-<div class="filter-bar">
+<div id="toast" class="noprint" style="display:none;position:fixed;top:18px;right:18px;z-index:3000;padding:14px 18px;border-radius:10px;font-size:12px;font-weight:700;box-shadow:0 8px 25px rgba(0,0,0,0.15);max-width:340px"></div>
+
+<div class="filter-bar noprint">
   {% if g.current_user.role == 'super_admin' %}
     <a class="secondary-button" href="{{ url_for('users.list_users') }}">Users</a>
   {% endif %}
@@ -19,11 +21,11 @@
 {% endwith %}
 
 {% if can_record %}
-<div class="management-card">
+<div class="management-card noprint">
   <h2>Record a latecomer</h2>
-  <p>Date: today, {{ today_label }}</p>
+  <p>Date: today</p>
   <br>
-  <form method="post" action="{{ url_for('latecomers.create_latecomer') }}">
+  <form id="recordForm" method="post" action="{{ url_for('latecomers.create_latecomer') }}">
     <div class="form-grid">
       <div class="form-group">
         <label for="roll">Roll number</label>
@@ -62,7 +64,7 @@
 <br>
 {% endif %}
 
-<div class="management-card">
+<div class="management-card noprint">
   <h2>Show records for a day</h2>
   <form class="filter-bar" method="get" action="{{ url_for('latecomers.list_latecomers') }}">
     <div class="search-box">
@@ -88,18 +90,22 @@
 <br>
 
 <div class="management-card">
-  <h2>Latecomers on {{ today_label }} ({{ records|length }})</h2>
+  <h2>Latecomers on {{ today_label }} (<span id="recCount">{{ records|length }}</span>)</h2>
   <div class="table-container">
     <table>
       <thead>
         <tr>
           <th>Roll number</th><th>Name</th><th>Department</th><th>Time</th><th>Remarks</th><th>ID card</th>
-          {% if can_record %}<th>Action</th>{% endif %}
+          {% if can_record %}<th class="noprint">Action</th>{% endif %}
         </tr>
       </thead>
-      <tbody>
+      <tbody id="recBody">
         {% for r in records %}
-        <tr>
+        {% set card = r.id_card or {} %}
+        {% set state = 'returned' if card.returned else ('collected' if card.collected else 'none') %}
+        <tr class="rec-row" data-student="{{ r.student_id }}" data-state="{{ state }}"
+            data-collect-url="{{ url_for('latecomers.collect_id_card', record_id=r._id) }}"
+            data-return-url="{{ url_for('latecomers.return_id_card', record_id=r._id) }}">
           <td>
             {{ r.student_id }}
             {% if r.student_id in repeat_counts %}<span class="status-badge">Late {{ repeat_counts[r.student_id] }}x</span>{% endif %}
@@ -108,30 +114,25 @@
           <td>{{ dept_names.get(r.department_id, '-') }}</td>
           <td>{{ r.arrival_at|local_time }}</td>
           <td>{{ r.remarks or '-' }}</td>
-          <td>
-            {% if r.id_card.returned %}Returned
-            {% elif r.id_card.collected %}Collected, not returned
+          <td class="c-card">
+            {% if state == 'returned' %}Returned
+            {% elif state == 'collected' %}Collected, not returned
             {% else %}Not collected{% endif %}
           </td>
           {% if can_record %}
-          <td>
-            {% if not r.id_card.collected %}
-              <form method="post" action="{{ url_for('latecomers.collect_id_card', record_id=r._id) }}">
-                <button type="submit" class="secondary-button">Mark collected</button>
-              </form>
-            {% elif not r.id_card.returned %}
-              <form method="post" action="{{ url_for('latecomers.return_id_card', record_id=r._id) }}">
-                <button type="submit" class="secondary-button">Mark returned</button>
-              </form>
+          <td class="noprint c-action">
+            {% if state == 'none' %}
+              <button type="button" class="secondary-button js-card" data-url="{{ url_for('latecomers.collect_id_card', record_id=r._id) }}">Mark collected</button>
+            {% elif state == 'collected' %}
+              <button type="button" class="secondary-button js-card" data-url="{{ url_for('latecomers.return_id_card', record_id=r._id) }}">Mark returned</button>
             {% else %}
               Done
             {% endif %}
           </td>
           {% endif %}
         </tr>
-        {% else %}
-        <tr><td colspan="{{ 7 if can_record else 6 }}"><div class="empty-state"><p>No records for this day.</p></div></td></tr>
         {% endfor %}
+        <tr id="emptyRec" {% if records %}hidden{% endif %}><td colspan="{{ 7 if can_record else 6 }}"><div class="empty-state"><p>No records for this day.</p></div></td></tr>
       </tbody>
     </table>
   </div>
@@ -139,7 +140,7 @@
 <br>
 
 <div class="management-card">
-  <h2>Repeat latecomers (late 3 or more times, all dates)</h2>
+  <h2>Repeat latecomers (late {{ threshold }} or more times, all dates)</h2>
   {% if repeat_rows %}
   <div class="table-container">
     <table>
@@ -158,6 +159,7 @@
       </tbody>
     </table>
   </div>
+  <p class="noprint" style="margin-top:10px;font-size:11px;color:var(--corex-muted)">This list refreshes when you reload the page.</p>
   {% else %}
   <div class="empty-state"><p>No repeat latecomers yet.</p></div>
   {% endif %}
@@ -168,22 +170,177 @@
 {% block scripts %}
 <script>
 (function () {
-  // Same effect as the "Explore the campus" button in app.js.
   var welcome = document.getElementById("welcomeScreen");
   var dashboard = document.getElementById("campusDashboard");
   if (welcome) welcome.style.display = "none";
   if (dashboard) dashboard.classList.add("active");
 
-  // Highlight Latecomer Management in the sidebar instead of Dashboard.
-  var here = "{{ url_for('latecomers') }}";
+  var here = {{ url_for('latecomers')|tojson }};
   document.querySelectorAll(".sidebar-nav .nav-link").forEach(function (link) {
     link.classList.toggle("active", link.getAttribute("href") === here);
   });
 
-  // Roll number lookup (autofills name and department).
+  var CAN_RECORD = {{ can_record|tojson }};
+  var SELECTED_DAY = {{ selected_day|tojson }};
+  var PENDING = {{ (filters.get('id_card') == 'pending')|tojson }};
+  var DEPT_FILTER = {{ filters.get('department_id', '')|tojson }};
+  var THRESHOLD = {{ threshold|tojson }};
+  var TEXT = { none: "Not collected", collected: "Collected, not returned", returned: "Returned" };
+
+  var body = document.getElementById("recBody");
+  var emptyRow = document.getElementById("emptyRec");
+  var countEl = document.getElementById("recCount");
+
+  function toast(msg, ok) {
+    var t = document.getElementById("toast");
+    t.textContent = msg;
+    t.style.background = ok === false ? "#FCE8E8" : "#E0F3E8";
+    t.style.color = ok === false ? "#B33E3E" : "#28734C";
+    t.style.display = "block";
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(function () { t.style.display = "none"; }, 4000);
+  }
+
+  function post(url, formData) {
+    return fetch(url, {
+      method: "POST",
+      body: formData,
+      credentials: "same-origin",
+      headers: { "X-Requested-With": "fetch" }
+    }).then(function (r) {
+      return r.json().then(function (d) { return d; }, function () {
+        return { ok: false, message: "Something went wrong. Refresh the page and try again." };
+      });
+    }, function () {
+      return { ok: false, message: "Network error. Try again." };
+    });
+  }
+
+  function updateCount() {
+    var n = body.querySelectorAll("tr.rec-row").length;
+    countEl.textContent = n;
+    emptyRow.hidden = n > 0;
+  }
+
+  function setBadge(student, n) {
+    body.querySelectorAll("tr.rec-row").forEach(function (tr) {
+      if (tr.dataset.student !== student) return;
+      var td = tr.firstElementChild;
+      var badge = td.querySelector(".status-badge");
+      if (n >= THRESHOLD) {
+        if (!badge) {
+          badge = document.createElement("span");
+          badge.className = "status-badge";
+          td.appendChild(document.createTextNode(" "));
+          td.appendChild(badge);
+        }
+        badge.textContent = "Late " + n + "x";
+      } else if (badge) {
+        badge.remove();
+      }
+    });
+  }
+
+  function setAction(tr) {
+    var cell = tr.querySelector(".c-action");
+    if (!cell) return;
+    cell.textContent = "";
+    var state = tr.dataset.state;
+    if (state === "returned") { cell.textContent = "Done"; return; }
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "secondary-button js-card";
+    if (state === "none") {
+      btn.dataset.url = tr.dataset.collectUrl;
+      btn.textContent = "Mark collected";
+    } else {
+      btn.dataset.url = tr.dataset.returnUrl;
+      btn.textContent = "Mark returned";
+    }
+    cell.appendChild(btn);
+  }
+
+  function cell(text) {
+    var td = document.createElement("td");
+    td.textContent = text;
+    return td;
+  }
+
+  function buildRow(r) {
+    var tr = document.createElement("tr");
+    tr.className = "rec-row";
+    tr.dataset.student = r.student_id;
+    tr.dataset.state = r.id_card;
+    tr.dataset.collectUrl = r.collect_url;
+    tr.dataset.returnUrl = r.return_url;
+    tr.appendChild(cell(r.student_id));
+    tr.appendChild(cell(r.student_name || "-"));
+    tr.appendChild(cell(r.department));
+    tr.appendChild(cell(r.time));
+    tr.appendChild(cell(r.remarks || "-"));
+    var c = cell(TEXT[r.id_card]);
+    c.className = "c-card";
+    tr.appendChild(c);
+    if (CAN_RECORD) {
+      var a = document.createElement("td");
+      a.className = "noprint c-action";
+      tr.appendChild(a);
+      setAction(tr);
+    }
+    return tr;
+  }
+
+  body.addEventListener("click", function (e) {
+    var btn = e.target.closest(".js-card");
+    if (!btn) return;
+    var tr = btn.closest("tr");
+    btn.disabled = true;
+    post(btn.dataset.url, new FormData()).then(function (res) {
+      if (res.ok) {
+        tr.dataset.state = res.id_card;
+        tr.querySelector(".c-card").textContent = TEXT[res.id_card];
+        if (PENDING && res.id_card === "returned") {
+          tr.remove();
+          updateCount();
+        } else {
+          setAction(tr);
+        }
+      } else {
+        btn.disabled = false;
+      }
+      toast(res.message, res.ok);
+    });
+  });
+
+  var form = document.getElementById("recordForm");
   var roll = document.getElementById("roll");
   var nameBox = document.getElementById("student_name");
   var deptBox = document.getElementById("department_id");
+
+  if (form) {
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var submit = form.querySelector("button[type=submit]");
+      submit.disabled = true;
+      post(form.action, new FormData(form)).then(function (res) {
+        submit.disabled = false;
+        if (res.ok && res.record) {
+          var r = res.record;
+          var showHere = r.day === SELECTED_DAY &&
+            (!DEPT_FILTER || DEPT_FILTER === r.department_id) &&
+            (!PENDING || r.id_card === "collected");
+          if (showHere) body.insertBefore(buildRow(r), emptyRow);
+          updateCount();
+          setBadge(r.student_id, r.times_late);
+          form.reset();
+          document.getElementById("arrival_time").value = r.now_time;
+          roll.focus();
+        }
+        toast(res.message, res.ok);
+      });
+    });
+  }
+
   if (roll) {
     roll.addEventListener("change", async function () {
       var value = roll.value.trim();

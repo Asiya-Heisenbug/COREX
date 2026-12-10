@@ -242,7 +242,7 @@ Classroom Information
       </thead>
       <tbody id="bookingBody">
         {% for b in bookings %}
-        <tr>
+        <tr data-start="{{ b.start_iso }}">
           <td>{{ b.room_code }}</td>
           <td>{{ b.start }}</td>
           <td>{{ b.end }}</td>
@@ -449,6 +449,7 @@ Classroom Information
     var none = document.getElementById("noBookings");
     if (none) none.remove();
     var tr = document.createElement("tr");
+    tr.dataset.start = b.start_iso;
     [b.room_code, b.start, b.end, b.booked_by, b.purpose].forEach(function (text) {
       var td = document.createElement("td");
       td.textContent = text;
@@ -464,7 +465,12 @@ Classroom Information
       last.appendChild(btn);
     }
     tr.appendChild(last);
-    body.appendChild(tr);
+    var before = null;
+    Array.prototype.some.call(body.querySelectorAll("tr[data-start]"), function (row) {
+      if (row.dataset.start > b.start_iso) { before = row; return true; }
+      return false;
+    });
+    body.insertBefore(tr, before);
   }
 
   document.addEventListener("click", function (e) {

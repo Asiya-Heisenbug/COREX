@@ -43,6 +43,43 @@ def _is_hod(user):
 def _scope(user):
     return {"department_id": user["department_id"]} if _is_hod(user) else {}
 
+def _is_ajax():
+    return request.headers.get("X-Requested-With") == "fetch"
+
+def _reply(message, ok=True, **extra):
+    if _is_ajax():
+        payload = {"ok": ok, "message": message}
+        payload.update(extra)
+        return jsonify(payload), (200 if ok else 400)
+    flash(message)
+    return redirect(url_for("latecomers.list_latecomers"))
+
+def _card_state(record):
+    card = record.get("id_card") or {}
+    if card.get("returned"):
+        return "returned"
+    if card.get("collected"):
+        return "collected"
+    return "none"
+
+def _row_payload(record, dept_names, times_late=None):
+    arrived = _to_campus(record["arrival_at"])
+    return {
+        "id": str(record["_id"]),
+        "student_id": record["student_id"],
+        "student_name": record.get("student_name", ""),
+        "department_id": str(record.get("department_id")),
+        "department": dept_names.get(record.get("department_id"), "-"),
+        "day": arrived.strftime(DATE_FORMAT),
+        "time": arrived.strftime("%I:%M %p"),
+        "remarks": record.get("remarks", ""),
+        "id_card": _card_state(record),
+        "times_late": times_late,
+        "now_time": datetime.now(CAMPUS_TZ).strftime("%H:%M"),
+        "collect_url": url_for("latecomers.collect_id_card", record_id=str(record["_id"])),
+        "return_url": url_for("latecomers.return_id_card", record_id=str(record["_id"])),
+    }
+
 def _day_query(user, args):
     query = _scope(user)
     if not _is_hod(user) and args.get("department_id"):
@@ -59,6 +96,7 @@ def _day_query(user, args):
 def _repeat_rows(user):
     pipeline = [
         {"$match": _scope(user)},
+        {"$sort": {"arrival_at": 1}},
         {"$group": {
             "_id": "$student_id",
             "count": {"$sum": 1},
@@ -105,6 +143,8 @@ def _build_record(form, user):
     }, {"_id": 1}):
         raise ValueError(f"{student_id} is already recorded as late today.")
     arrival_at = datetime.combine(today, clock, tzinfo=CAMPUS_TZ).astimezone(timezone.utc)
+    if arrival_at > _utcnow() + timedelta(minutes=5):
+        raise ValueError("Arrival time cannot be in the future.")
     collected = form.get("id_card_collected") == "on"
     now = _utcnow()
     return {
@@ -141,15 +181,17 @@ def list_latecomers():
         query, day = _day_query(user, {})
     records = list(latecomers.find(query).sort("arrival_at", 1))
     repeat_rows = _repeat_rows(user)
-    dept_names = {d["_id"]: d["name"] for d in departments.find({}, {"name": 1})}
+    department_list = list(departments.find({}).sort("name", 1))
+    dept_names = {d["_id"]: d["name"] for d in department_list}
     now_campus = datetime.now(CAMPUS_TZ)
     return render_template(
         "modules/latecomers.html",
         records=records,
         repeat_rows=repeat_rows,
         repeat_counts={r["student_id"]: r["count"] for r in repeat_rows},
+        threshold=REPEAT_THRESHOLD,
         dept_names=dept_names,
-        department_list=list(departments.find({}).sort("name", 1)),
+        department_list=department_list,
         selected_day=day.strftime(DATE_FORMAT),
         today_label=day.strftime("%d %b %Y"),
         now_time=now_campus.strftime("%H:%M"),
@@ -163,14 +205,19 @@ def list_latecomers():
 @latecomers_bp.route("/", methods=["POST"])
 @roles_required(*RECORDERS)
 def create_latecomer():
+    user = g.current_user
     try:
-        record = _build_record(request.form, g.current_user)
+        record = _build_record(request.form, user)
     except ValueError as error:
-        flash(str(error))
-        return redirect(url_for("latecomers.list_latecomers"))
-    latecomers.insert_one(record)
-    flash(f"{record['student_id']} recorded.")
-    return redirect(url_for("latecomers.list_latecomers"))
+        return _reply(str(error), False)
+    result = latecomers.insert_one(record)
+    log_action(user["_id"], "record_latecomer", "latecomers", "latecomers", result.inserted_id)
+    times_late = latecomers.count_documents({"student_id": record["student_id"], **_scope(user)})
+    dept_names = {d["_id"]: d["name"] for d in departments.find({}, {"name": 1})}
+    return _reply(
+        f"{record['student_id']} recorded.",
+        record=_row_payload(record, dept_names, times_late),
+    )
 
 @latecomers_bp.route("/lookup", methods=["GET"])
 @roles_required(*RECORDERS)
@@ -197,17 +244,12 @@ def export_day():
     except ValueError as error:
         abort(400, str(error))
     dept_names = {d["_id"]: d["name"] for d in departments.find({}, {"name": 1})}
+    labels = {"returned": "Returned", "collected": "Collected, not returned", "none": "Not collected"}
     buffer = io.StringIO()
     writer = csv.writer(buffer)
     writer.writerow(["Roll number", "Name", "Department", "Date", "Time", "Remarks", "ID card"])
     for r in latecomers.find(query).sort("arrival_at", 1):
         arrived = _to_campus(r["arrival_at"])
-        if r["id_card"]["returned"]:
-            id_status = "Returned"
-        elif r["id_card"]["collected"]:
-            id_status = "Collected, not returned"
-        else:
-            id_status = "Not collected"
         writer.writerow([
             r["student_id"],
             r.get("student_name", ""),
@@ -215,7 +257,7 @@ def export_day():
             arrived.strftime("%d %b %Y"),
             arrived.strftime("%I:%M %p"),
             r.get("remarks", ""),
-            id_status,
+            labels[_card_state(r)],
         ])
     response = Response(buffer.getvalue(), mimetype="text/csv")
     response.headers["Content-Disposition"] = f"attachment; filename=latecomers_{day.isoformat()}.csv"
@@ -225,32 +267,29 @@ def export_day():
 @roles_required(*RECORDERS)
 def collect_id_card(record_id):
     record = _find_scoped(record_id)
-    if record["id_card"]["collected"]:
-        flash("ID card is already marked as collected.")
-    else:
-        now = _utcnow()
-        latecomers.update_one(
-            {"_id": record["_id"]},
-            {"$set": {"id_card.collected": True, "id_card.collected_at": now, "updated_at": now}},
-        )
-        log_action(g.current_user["_id"], "collect_id_card", "latecomers", "latecomers", record["_id"])
-        flash("ID card marked as collected.")
-    return redirect(url_for("latecomers.list_latecomers"))
+    if _card_state(record) != "none":
+        return _reply("ID card is already marked as collected.", False)
+    now = _utcnow()
+    latecomers.update_one(
+        {"_id": record["_id"]},
+        {"$set": {"id_card.collected": True, "id_card.collected_at": now, "updated_at": now}},
+    )
+    log_action(g.current_user["_id"], "collect_id_card", "latecomers", "latecomers", record["_id"])
+    return _reply("ID card marked as collected.", id_card="collected")
 
 @latecomers_bp.route("/<record_id>/id-card/return", methods=["POST"])
 @roles_required(*RECORDERS)
 def return_id_card(record_id):
     record = _find_scoped(record_id)
-    if not record["id_card"]["collected"]:
-        flash("No ID card was collected for this record.")
-    elif record["id_card"]["returned"]:
-        flash("ID card is already marked as returned.")
-    else:
-        now = _utcnow()
-        latecomers.update_one(
-            {"_id": record["_id"]},
-            {"$set": {"id_card.returned": True, "id_card.returned_at": now, "updated_at": now}},
-        )
-        log_action(g.current_user["_id"], "return_id_card", "latecomers", "latecomers", record["_id"])
-        flash("ID card marked as returned.")
-    return redirect(url_for("latecomers.list_latecomers"))
+    state = _card_state(record)
+    if state == "none":
+        return _reply("No ID card was collected for this record.", False)
+    if state == "returned":
+        return _reply("ID card is already marked as returned.", False)
+    now = _utcnow()
+    latecomers.update_one(
+        {"_id": record["_id"]},
+        {"$set": {"id_card.returned": True, "id_card.returned_at": now, "updated_at": now}},
+    )
+    log_action(g.current_user["_id"], "return_id_card", "latecomers", "latecomers", record["_id"])
+    return _reply("ID card marked as returned.", id_card="returned")
