@@ -7,3 +7,5 @@ venv/
 node_modules/
 dist/
 .DS_Store
+.env
+__pycache__/
