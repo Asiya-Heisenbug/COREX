@@ -81,6 +81,8 @@ Classroom Information
 </div>
 {% endmacro %}
 
+<div id="toast" style="display:none;position:fixed;top:18px;right:18px;z-index:3000;padding:14px 18px;border-radius:10px;font-size:12px;font-weight:700;box-shadow:0 8px 25px rgba(0,0,0,0.15);max-width:340px"></div>
+
 {% with messages = get_flashed_messages() %}
   {% for message in messages %}
     <div class="alert alert-info">{{ message }}</div>
@@ -88,140 +90,144 @@ Classroom Information
 {% endwith %}
 
 <section class="management-card">
-  <div class="section-heading">
-    <h2>Find a room</h2>
-  </div>
-
-  <form method="get" action="{{ url_for('classrooms.list_classrooms') }}">
-    <div class="filter-bar">
-      <select name="building">
-        <option value="">All buildings</option>
-        {% for b in buildings %}
-          <option value="{{ b }}" {% if filters.get('building') == b %}selected{% endif %}>{{ b }}</option>
+  <details {% if filters.get('date') or filters.get('start_time') or filters.getlist('facility') %}open{% endif %}>
+    <summary style="cursor:pointer;font-weight:800">Find a free room by date and time</summary>
+    <form method="get" action="{{ url_for('classrooms.list_classrooms') }}" style="margin-top:16px">
+      <div class="filter-bar">
+        <select name="building">
+          <option value="">All buildings</option>
+          {% for b in buildings %}
+            <option value="{{ b }}" {% if filters.get('building') == b %}selected{% endif %}>{{ b }}</option>
+          {% endfor %}
+        </select>
+        <select name="room_type">
+          <option value="">All types</option>
+          {% for t in room_types %}
+            <option value="{{ t }}" {% if filters.get('room_type') == t %}selected{% endif %}>{{ t }}</option>
+          {% endfor %}
+        </select>
+        <input class="form-control" style="max-width:200px" name="date" placeholder="Date (DD/MM/YYYY)" value="{{ filters.get('date', '') }}" pattern="[0-9]{2}/[0-9]{2}/[0-9]{4}">
+        {{ time_select('start_time', filters.get('start_time', ''), time_slots) }}
+        {{ time_select('end_time', filters.get('end_time', ''), time_slots) }}
+      </div>
+      <p style="color:var(--corex-muted);font-size:12px;margin:0 0 12px">
+        Pick a date and time to hide rooms already booked for that slot.
+      </p>
+      <div class="filter-bar">
+        {% for f in facilities %}
+          <label><input type="checkbox" name="facility" value="{{ f }}" {% if f in filters.getlist('facility') %}checked{% endif %}> {{ f }}</label>
         {% endfor %}
-      </select>
-      <select name="room_type">
-        <option value="">All types</option>
-        {% for t in room_types %}
-          <option value="{{ t }}" {% if filters.get('room_type') == t %}selected{% endif %}>{{ t }}</option>
-        {% endfor %}
-      </select>
-      <input class="form-control" style="max-width:200px" name="date" placeholder="Date (DD/MM/YYYY)" value="{{ filters.get('date', '') }}" pattern="[0-9]{2}/[0-9]{2}/[0-9]{4}">
-      {{ time_select('start_time', filters.get('start_time', ''), time_slots) }}
-      {{ time_select('end_time', filters.get('end_time', ''), time_slots) }}
-    </div>
-
-    <p style="color:var(--corex-muted);font-size:12px;margin:12px 0">
-      Pick a date and time to hide rooms already booked for that slot.
-    </p>
-
-    <div class="filter-bar">
-      {% for f in facilities %}
-        <label><input type="checkbox" name="facility" value="{{ f }}" {% if f in filters.getlist('facility') %}checked{% endif %}> {{ f }}</label>
-      {% endfor %}
-    </div>
-
-    <div class="form-actions">
-      <a class="secondary-button" href="{{ url_for('classrooms.list_classrooms') }}">Clear</a>
-      <button class="primary-button" type="submit">Search</button>
-    </div>
-  </form>
+      </div>
+      <div class="form-actions">
+        <a class="secondary-button" href="{{ url_for('classrooms.list_classrooms') }}">Clear</a>
+        <button class="primary-button" type="submit">Search</button>
+      </div>
+    </form>
+  </details>
 </section>
 
 {% if can_edit %}
 <section class="management-card" style="margin-top:22px">
-  <div class="section-heading">
-    <h2>Add classroom, lab or hall</h2>
-  </div>
-  <form class="form-container" method="post" action="{{ url_for('classrooms.create_classroom') }}">
-    {{ room_fields(None, buildings, room_types, availability_options, facilities) }}
-    <div class="form-actions">
-      <button class="primary-button" type="submit">Add room</button>
-    </div>
-  </form>
+  <details>
+    <summary style="cursor:pointer;font-weight:800">Add classroom, lab or hall</summary>
+    <form class="form-container" style="margin-top:16px" method="post" action="{{ url_for('classrooms.create_classroom') }}">
+      {{ room_fields(None, buildings, room_types, availability_options, facilities) }}
+      <div class="form-actions">
+        <button class="primary-button" type="submit">Add room</button>
+      </div>
+    </form>
+  </details>
 </section>
 {% endif %}
 
 <section class="management-card" style="margin-top:22px">
   <div class="section-heading">
-    <h2>Rooms</h2>
+    <h2>Rooms <span id="roomCount" style="font-size:11px;color:var(--corex-muted);font-weight:600"></span></h2>
+  </div>
+
+  <div class="filter-bar" id="buildingTabs">
+    <button type="button" class="primary-button" data-building="">All</button>
+    {% for b in buildings %}
+      <button type="button" class="secondary-button" data-building="{{ b }}">{{ b }}</button>
+    {% endfor %}
+  </div>
+
+  {% set floors = rooms|map(attribute='floor')|unique|sort|list %}
+  <div class="filter-bar">
+    <div class="search-box">
+      <input id="roomSearch" placeholder="Search room code or name">
+    </div>
+    <select id="floorFilter">
+      <option value="">All floors</option>
+      {% for f in floors %}<option value="{{ f }}">Floor {{ f }}</option>{% endfor %}
+    </select>
+    {% if can_edit %}
+    <select id="statusFilter">
+      <option value="">Any status</option>
+      {% for s in availability_options %}<option value="{{ s }}">{{ s|capitalize }}</option>{% endfor %}
+    </select>
+    {% endif %}
   </div>
 
   <div class="table-container">
     <table>
       <thead>
         <tr>
-          <th>Code</th><th>Name</th><th>Type</th><th>Building</th><th>Floor</th><th>Seats</th><th>Facilities</th><th>Status</th>
+          <th>Room</th><th>Type</th><th>Building</th><th>Floor</th><th>Seats</th><th>Facilities</th><th>Status</th>
           {% if can_edit %}<th>Actions</th>{% endif %}
         </tr>
       </thead>
-      <tbody>
+      <tbody id="roomBody">
         {% for r in rooms %}
-        <tr>
-          <td><strong>{{ r.room_code }}</strong></td>
-          <td>{{ r.room_name or '-' }}</td>
-          <td>{{ r.room_type }}</td>
-          <td>{{ r.building or '-' }}</td>
-          <td>{{ r.floor }}</td>
-          <td>{{ r.capacity }}</td>
-          <td>{{ (r.facilities or [])|join(', ') or '-' }}</td>
+        <tr class="room-row"
+            data-id="{{ r._id }}"
+            data-code="{{ r.room_code }}"
+            data-name="{{ r.room_name or '' }}"
+            data-type="{{ r.room_type }}"
+            data-building="{{ r.building or '' }}"
+            data-floor="{{ r.floor }}"
+            data-capacity="{{ r.capacity }}"
+            data-facilities="{{ (r.facilities or [])|join('|') }}"
+            data-status="{{ r.availability_status }}"
+            data-bookable="{{ 1 if r.is_bookable else 0 }}"
+            {% if can_edit %}
+            data-update-url="{{ url_for('classrooms.update_classroom', room_id=r._id) }}"
+            data-book-url="{{ url_for('classrooms.book_classroom', room_id=r._id) }}"
+            data-avail-url="{{ url_for('classrooms.update_availability', room_id=r._id) }}"
+            {% endif %}>
+          <td><strong class="c-code">{{ r.room_code }}</strong><br><small class="c-name">{{ r.room_name or '' }}</small></td>
+          <td class="c-type">{{ r.room_type }}</td>
+          <td class="c-building">{{ r.building or '-' }}</td>
+          <td class="c-floor">{{ r.floor }}</td>
+          <td class="c-cap">{{ r.capacity }}</td>
+          <td class="c-fac">{{ (r.facilities or [])|join(', ') or '-' }}</td>
           <td>
             {% if can_edit %}
-            <form method="post" action="{{ url_for('classrooms.update_availability', room_id=r._id) }}">
-              <select class="form-control" name="availability_status" onchange="this.form.submit()" style="min-width:130px">
+              <select class="form-control js-avail" style="min-width:130px">
                 {% for s in availability_options %}
                   <option value="{{ s }}" {% if r.availability_status == s %}selected{% endif %}>{{ s }}</option>
                 {% endfor %}
               </select>
-            </form>
             {% else %}
               <span class="status-badge {{ status_class(r.availability_status) }}">{{ r.availability_status|capitalize }}</span>
             {% endif %}
           </td>
           {% if can_edit %}
           <td>
-            <details>
-              <summary>Edit</summary>
-              <form class="form-container" style="margin-top:12px" method="post" action="{{ url_for('classrooms.update_classroom', room_id=r._id) }}">
-                {{ room_fields(r, buildings, room_types, availability_options, facilities) }}
-                <div class="form-actions"><button class="primary-button" type="submit">Save changes</button></div>
-              </form>
-            </details>
-            {% if r.is_bookable %}
-            <details style="margin-top:8px">
-              <summary>Book</summary>
-              <form class="form-container" style="margin-top:12px" method="post" action="{{ url_for('classrooms.book_classroom', room_id=r._id) }}">
-                <div class="form-grid">
-                  <div class="form-group">
-                    <label>Date</label>
-                    <input class="form-control" name="date" placeholder="DD/MM/YYYY" value="{{ filters.get('date', '') }}" pattern="[0-9]{2}/[0-9]{2}/[0-9]{4}" required>
-                  </div>
-                  <div class="form-group">
-                    <label>From</label>
-                    {{ time_select('start_time', filters.get('start_time', ''), time_slots) }}
-                  </div>
-                  <div class="form-group">
-                    <label>To</label>
-                    {{ time_select('end_time', filters.get('end_time', ''), time_slots) }}
-                  </div>
-                  <div class="form-group">
-                    <label>Purpose</label>
-                    <input class="form-control" name="purpose" placeholder="e.g. Guest lecture" required>
-                  </div>
-                </div>
-                <div class="form-actions"><button class="primary-button" type="submit">Book room</button></div>
-              </form>
-            </details>
-            {% endif %}
+            <div class="table-actions">
+              <button type="button" class="secondary-button js-edit">Edit</button>
+              <button type="button" class="primary-button js-book" {% if not (r.is_bookable and r.availability_status == 'available') %}disabled{% endif %}>Book</button>
+            </div>
           </td>
           {% endif %}
         </tr>
-        {% else %}
-        <tr><td colspan="{{ 9 if can_edit else 8 }}">No rooms available for this search.</td></tr>
         {% endfor %}
+        <tr id="emptyRow" hidden><td colspan="{{ 8 if can_edit else 7 }}"><div class="empty-state"><p>No rooms match these filters.</p></div></td></tr>
       </tbody>
     </table>
   </div>
+
+  <div class="pagination" id="pager"></div>
 </section>
 
 {% if can_edit %}
@@ -234,7 +240,7 @@ Classroom Information
       <thead>
         <tr><th>Room</th><th>From</th><th>To</th><th>Booked by</th><th>Purpose</th><th></th></tr>
       </thead>
-      <tbody>
+      <tbody id="bookingBody">
         {% for b in bookings %}
         <tr>
           <td>{{ b.room_code }}</td>
@@ -244,30 +250,307 @@ Classroom Information
           <td>{{ b.purpose }}</td>
           <td>
             {% if b.can_cancel %}
-            <form method="post" action="{{ url_for('classrooms.cancel_booking', booking_id=b.id) }}">
-              <button class="danger-button" type="submit">Cancel</button>
-            </form>
+            <button type="button" class="danger-button js-cancel" data-url="{{ b.cancel_url }}">Cancel</button>
             {% endif %}
           </td>
         </tr>
         {% else %}
-        <tr><td colspan="6">No upcoming bookings.</td></tr>
+        <tr id="noBookings"><td colspan="6">No upcoming bookings.</td></tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
 </section>
+
+<!-- EDIT POPUP -->
+<div class="modal" id="editModal">
+  <div class="modal-content" style="max-width:720px">
+    <div class="modal-header">
+      <h2>Edit room</h2>
+      <button type="button" class="modal-close" data-close>✕</button>
+    </div>
+    <form id="editForm" method="post" action="">
+      {{ room_fields(None, buildings, room_types, availability_options, facilities) }}
+      <div class="form-actions">
+        <button type="button" class="secondary-button" data-close>Cancel</button>
+        <button class="primary-button" type="submit">Save changes</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- BOOK POPUP -->
+<div class="modal" id="bookModal">
+  <div class="modal-content">
+    <div class="modal-header">
+      <h2 id="bookTitle">Book room</h2>
+      <button type="button" class="modal-close" data-close>✕</button>
+    </div>
+    <form id="bookForm" method="post" action="">
+      <div class="form-grid">
+        <div class="form-group full-width">
+          <label>Date</label>
+          <input class="form-control" name="date" placeholder="DD/MM/YYYY" value="{{ filters.get('date', '') }}" pattern="[0-9]{2}/[0-9]{2}/[0-9]{4}" required>
+        </div>
+        <div class="form-group">
+          <label>From</label>
+          {{ time_select('start_time', filters.get('start_time', ''), time_slots) }}
+        </div>
+        <div class="form-group">
+          <label>To</label>
+          {{ time_select('end_time', filters.get('end_time', ''), time_slots) }}
+        </div>
+        <div class="form-group full-width">
+          <label>Purpose</label>
+          <input class="form-control" name="purpose" placeholder="e.g. Guest lecture" required>
+        </div>
+      </div>
+      <div class="form-actions">
+        <button type="button" class="secondary-button" data-close>Cancel</button>
+        <button class="primary-button" type="submit">Book room</button>
+      </div>
+    </form>
+  </div>
+</div>
 {% endif %}
 
 {% endblock %}
 
 {% block scripts %}
 <script>
-document.addEventListener("DOMContentLoaded", function () {
+(function () {
   var welcome = document.getElementById("welcomeScreen");
   var dashboard = document.getElementById("campusDashboard");
   if (welcome) welcome.style.display = "none";
   if (dashboard) dashboard.classList.add("active");
-});
+
+  var PAGE_SIZE = 15;
+  var state = { building: "", floor: "", status: "", q: "", page: 1 };
+  var rows = Array.prototype.slice.call(document.querySelectorAll("#roomBody tr.room-row"));
+  var emptyRow = document.getElementById("emptyRow");
+  var pager = document.getElementById("pager");
+  var countEl = document.getElementById("roomCount");
+  var currentRow = null;
+
+  function toast(msg, ok) {
+    var t = document.getElementById("toast");
+    t.textContent = msg;
+    t.style.background = ok === false ? "#FCE8E8" : "#E0F3E8";
+    t.style.color = ok === false ? "#B33E3E" : "#28734C";
+    t.style.display = "block";
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(function () { t.style.display = "none"; }, 4000);
+  }
+
+  function matches(tr) {
+    var d = tr.dataset;
+    if (state.building && d.building !== state.building) return false;
+    if (state.floor !== "" && d.floor !== state.floor) return false;
+    if (state.status && d.status !== state.status) return false;
+    if (state.q && (d.code + " " + d.name).toLowerCase().indexOf(state.q) === -1) return false;
+    return true;
+  }
+
+  function render() {
+    var list = rows.filter(matches);
+    var pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+    if (state.page > pages) state.page = pages;
+    rows.forEach(function (r) { r.hidden = true; });
+    list.slice((state.page - 1) * PAGE_SIZE, state.page * PAGE_SIZE).forEach(function (r) { r.hidden = false; });
+    emptyRow.hidden = list.length > 0;
+    countEl.textContent = "(" + list.length + " of " + rows.length + ")";
+    pager.innerHTML = "";
+    if (pages > 1) {
+      for (var i = 1; i <= pages; i++) {
+        (function (n) {
+          var b = document.createElement("button");
+          b.type = "button";
+          b.textContent = n;
+          if (n === state.page) b.className = "active";
+          b.onclick = function () { state.page = n; render(); };
+          pager.appendChild(b);
+        })(i);
+      }
+    }
+  }
+
+  document.getElementById("buildingTabs").addEventListener("click", function (e) {
+    var btn = e.target.closest("button[data-building]");
+    if (!btn) return;
+    state.building = btn.dataset.building;
+    state.page = 1;
+    this.querySelectorAll("button").forEach(function (b) {
+      b.className = (b === btn) ? "primary-button" : "secondary-button";
+    });
+    render();
+  });
+  document.getElementById("roomSearch").addEventListener("input", function () {
+    state.q = this.value.trim().toLowerCase(); state.page = 1; render();
+  });
+  document.getElementById("floorFilter").addEventListener("change", function () {
+    state.floor = this.value; state.page = 1; render();
+  });
+  var statusFilter = document.getElementById("statusFilter");
+  if (statusFilter) statusFilter.addEventListener("change", function () {
+    state.status = this.value; state.page = 1; render();
+  });
+
+  function post(url, formData) {
+    return fetch(url, {
+      method: "POST",
+      body: formData,
+      credentials: "same-origin",
+      headers: { "X-Requested-With": "fetch" }
+    }).then(function (r) {
+      return r.json().then(function (d) { return d; }, function () {
+        return { ok: false, message: "Something went wrong. Refresh the page and try again." };
+      });
+    }, function () {
+      return { ok: false, message: "Network error. Try again." };
+    });
+  }
+
+  function refreshBook(tr) {
+    var btn = tr.querySelector(".js-book");
+    if (btn) btn.disabled = !(tr.dataset.bookable === "1" && tr.dataset.status === "available");
+  }
+
+  function applyRoom(tr, room) {
+    var d = tr.dataset;
+    d.code = room.room_code;
+    d.name = room.room_name || "";
+    d.type = room.room_type;
+    d.building = room.building || "";
+    d.floor = String(room.floor);
+    d.capacity = String(room.capacity);
+    d.facilities = (room.facilities || []).join("|");
+    d.status = room.availability_status;
+    d.bookable = room.is_bookable ? "1" : "0";
+    tr.querySelector(".c-code").textContent = d.code;
+    tr.querySelector(".c-name").textContent = d.name;
+    tr.querySelector(".c-type").textContent = d.type;
+    tr.querySelector(".c-building").textContent = d.building || "-";
+    tr.querySelector(".c-floor").textContent = d.floor;
+    tr.querySelector(".c-cap").textContent = d.capacity;
+    tr.querySelector(".c-fac").textContent = (room.facilities || []).join(", ") || "-";
+    var sel = tr.querySelector(".js-avail");
+    if (sel) sel.value = d.status;
+    refreshBook(tr);
+  }
+
+  function openModal(id) { document.getElementById(id).classList.add("active"); }
+  function closeModals() {
+    document.querySelectorAll(".modal.active").forEach(function (m) { m.classList.remove("active"); });
+  }
+
+  function addBookingRow(b) {
+    var body = document.getElementById("bookingBody");
+    if (!body) return;
+    var none = document.getElementById("noBookings");
+    if (none) none.remove();
+    var tr = document.createElement("tr");
+    [b.room_code, b.start, b.end, b.booked_by, b.purpose].forEach(function (text) {
+      var td = document.createElement("td");
+      td.textContent = text;
+      tr.appendChild(td);
+    });
+    var last = document.createElement("td");
+    if (b.can_cancel) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "danger-button js-cancel";
+      btn.dataset.url = b.cancel_url;
+      btn.textContent = "Cancel";
+      last.appendChild(btn);
+    }
+    tr.appendChild(last);
+    body.appendChild(tr);
+  }
+
+  document.addEventListener("click", function (e) {
+    if (e.target.closest("[data-close]")) { closeModals(); return; }
+    if (e.target.classList && e.target.classList.contains("modal")) { closeModals(); return; }
+
+    var edit = e.target.closest(".js-edit");
+    if (edit) {
+      currentRow = edit.closest("tr");
+      var d = currentRow.dataset;
+      var f = document.getElementById("editForm");
+      f.action = d.updateUrl;
+      f.elements["room_code"].value = d.code;
+      f.elements["room_name"].value = d.name;
+      f.elements["room_type"].value = d.type;
+      f.elements["building"].value = d.building;
+      f.elements["floor"].value = d.floor;
+      f.elements["capacity"].value = d.capacity;
+      f.elements["availability_status"].value = d.status;
+      f.elements["is_bookable"].checked = d.bookable === "1";
+      var have = d.facilities ? d.facilities.split("|") : [];
+      f.querySelectorAll("input[name=facilities]").forEach(function (c) {
+        c.checked = have.indexOf(c.value) !== -1;
+      });
+      openModal("editModal");
+      return;
+    }
+
+    var book = e.target.closest(".js-book");
+    if (book && !book.disabled) {
+      currentRow = book.closest("tr");
+      var bf = document.getElementById("bookForm");
+      bf.action = currentRow.dataset.bookUrl;
+      bf.elements["purpose"].value = "";
+      document.getElementById("bookTitle").textContent = "Book " + currentRow.dataset.code;
+      openModal("bookModal");
+      return;
+    }
+
+    var cancel = e.target.closest(".js-cancel");
+    if (cancel) {
+      if (!confirm("Cancel this booking?")) return;
+      post(cancel.dataset.url, new FormData()).then(function (res) {
+        if (res.ok) cancel.closest("tr").remove();
+        toast(res.message, res.ok);
+      });
+    }
+  });
+
+  document.addEventListener("change", function (e) {
+    var sel = e.target.closest(".js-avail");
+    if (!sel) return;
+    var tr = sel.closest("tr");
+    var fd = new FormData();
+    fd.append("availability_status", sel.value);
+    post(tr.dataset.availUrl, fd).then(function (res) {
+      if (res.ok) {
+        tr.dataset.status = res.status;
+        refreshBook(tr);
+        render();
+      } else {
+        sel.value = tr.dataset.status;
+      }
+      toast(res.message, res.ok);
+    });
+  });
+
+  var editForm = document.getElementById("editForm");
+  if (editForm) editForm.addEventListener("submit", function (e) {
+    e.preventDefault();
+    post(editForm.action, new FormData(editForm)).then(function (res) {
+      if (res.ok && res.room) { applyRoom(currentRow, res.room); closeModals(); render(); }
+      toast(res.message, res.ok);
+    });
+  });
+
+  var bookForm = document.getElementById("bookForm");
+  if (bookForm) bookForm.addEventListener("submit", function (e) {
+    e.preventDefault();
+    post(bookForm.action, new FormData(bookForm)).then(function (res) {
+      if (res.ok) { closeModals(); if (res.booking) addBookingRow(res.booking); }
+      toast(res.message, res.ok);
+    });
+  });
+
+  render();
+})();
 </script>
 {% endblock %}

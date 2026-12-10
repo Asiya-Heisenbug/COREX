@@ -46,6 +46,19 @@ def _back():
     return redirect(url_for("classrooms.list_classrooms"))
 
 
+def _is_ajax():
+    return request.headers.get("X-Requested-With") == "fetch"
+
+
+def _reply(message, ok=True, **extra):
+    if _is_ajax():
+        payload = {"ok": ok, "message": message}
+        payload.update(extra)
+        return jsonify(payload), (200 if ok else 400)
+    flash(message)
+    return _back()
+
+
 def _int(value, default=None):
     try:
         return int(value)
@@ -176,6 +189,19 @@ def _filters(args, slot, can_edit):
     return query
 
 
+def _booking_row(b, user):
+    return {
+        "id": str(b["_id"]),
+        "room_code": b.get("venue_code", "-"),
+        "start": _fmt(b.get("start_at")),
+        "end": _fmt(b.get("end_at")),
+        "booked_by": b.get("booked_by_name", "-"),
+        "purpose": b.get("purpose", ""),
+        "can_cancel": b.get("booked_by") == user["_id"] or user["role"] in MANAGERS,
+        "cancel_url": url_for("classrooms.cancel_booking", booking_id=str(b["_id"])),
+    }
+
+
 def _upcoming_bookings(user):
     rows = (
         hall_bookings.find({
@@ -186,18 +212,7 @@ def _upcoming_bookings(user):
         .sort("start_at", 1)
         .limit(50)
     )
-    return [
-        {
-            "id": str(b["_id"]),
-            "room_code": b.get("venue_code", "-"),
-            "start": _fmt(b.get("start_at")),
-            "end": _fmt(b.get("end_at")),
-            "booked_by": b.get("booked_by_name", "-"),
-            "purpose": b.get("purpose", ""),
-            "can_cancel": b.get("booked_by") == user["_id"] or user["role"] in MANAGERS,
-        }
-        for b in rows
-    ]
+    return [_booking_row(b, user) for b in rows]
 
 
 def find_bookable_classrooms(room_type=None, min_capacity=None, building=None):
@@ -251,20 +266,17 @@ def create_classroom():
     try:
         data = _classroom_from_form(request.form)
     except ValidationError as exc:
-        flash(str(exc))
-        return _back()
+        return _reply(str(exc), False)
 
     data.update({"created_by": g.current_user["_id"], "created_at": _utcnow()})
 
     try:
         result = classrooms.insert_one(data)
     except DuplicateKeyError:
-        flash("A room with this code already exists.")
-        return _back()
+        return _reply("A room with this code already exists.", False)
 
     log_action(g.current_user["_id"], "create_classroom", "classrooms", "classrooms", result.inserted_id)
-    flash("Room added.")
-    return _back()
+    return _reply("Room added.")
 
 
 @classrooms_bp.route("/<room_id>/update", methods=["POST"])
@@ -275,21 +287,19 @@ def update_classroom(room_id):
     try:
         data = _classroom_from_form(request.form)
     except ValidationError as exc:
-        flash(str(exc))
-        return _back()
+        return _reply(str(exc), False)
 
     try:
         result = classrooms.update_one({"_id": oid}, {"$set": data})
     except DuplicateKeyError:
-        flash("A room with this code already exists.")
-        return _back()
+        return _reply("A room with this code already exists.", False)
 
     if result.matched_count == 0:
         abort(404)
 
     log_action(g.current_user["_id"], "update_classroom", "classrooms", "classrooms", oid)
-    flash("Room updated.")
-    return _back()
+    room = serialize(classrooms.find_one({"_id": oid}, BOOKABLE_FIELDS))
+    return _reply("Room updated.", room=room)
 
 
 @classrooms_bp.route("/<room_id>/availability", methods=["POST"])
@@ -299,8 +309,7 @@ def update_availability(room_id):
 
     status = request.form.get("availability_status", "")
     if status not in AVAILABILITY:
-        flash("Invalid availability status.")
-        return _back()
+        return _reply("Invalid availability status.", False)
 
     result = classrooms.update_one(
         {"_id": oid},
@@ -311,8 +320,7 @@ def update_availability(room_id):
         abort(404)
 
     log_action(g.current_user["_id"], "update_availability", "classrooms", "classrooms", oid, {"status": status})
-    flash("Availability updated.")
-    return _back()
+    return _reply("Availability updated.", status=status)
 
 
 @classrooms_bp.route("/<room_id>/book", methods=["POST"])
@@ -324,23 +332,19 @@ def book_classroom(room_id):
         abort(404)
 
     if not room.get("is_bookable") or room.get("availability_status") != "available":
-        flash("This room is not available for booking.")
-        return _back()
+        return _reply("This room is not available for booking.", False)
 
     try:
         start, end = _slot_from_form(request.form)
     except ValidationError as exc:
-        flash(str(exc))
-        return _back()
+        return _reply(str(exc), False)
 
     if start < _utcnow():
-        flash("You cannot book a time that has already passed.")
-        return _back()
+        return _reply("You cannot book a time that has already passed.", False)
 
     purpose = request.form.get("purpose", "").strip()[:200]
     if not purpose:
-        flash("Please enter the purpose of the booking.")
-        return _back()
+        return _reply("Please enter the purpose of the booking.", False)
 
     clash = hall_bookings.find_one(
         {
@@ -352,8 +356,7 @@ def book_classroom(room_id):
         {"_id": 1},
     )
     if clash:
-        flash("This room is already booked for that time.")
-        return _back()
+        return _reply("This room is already booked for that time.", False)
 
     user = g.current_user
     result = hall_bookings.insert_one({
@@ -370,8 +373,8 @@ def book_classroom(room_id):
     })
 
     log_action(user["_id"], "book_classroom", "classrooms", "hall_bookings", result.inserted_id, {"room": room["room_code"]})
-    flash(f"{room['room_code']} booked.")
-    return _back()
+    booking = hall_bookings.find_one({"_id": result.inserted_id})
+    return _reply(f"{room['room_code']} booked.", booking=_booking_row(booking, user))
 
 
 @classrooms_bp.route("/bookings/<booking_id>/cancel", methods=["POST"])
@@ -391,8 +394,7 @@ def cancel_booking(booking_id):
         {"$set": {"status": "cancelled", "cancelled_at": _utcnow(), "cancelled_by": user["_id"]}},
     )
     log_action(user["_id"], "cancel_booking", "classrooms", "hall_bookings", oid)
-    flash("Booking cancelled.")
-    return _back()
+    return _reply("Booking cancelled.")
 
 
 @classrooms_bp.route("/api/bookable", methods=["GET"])
